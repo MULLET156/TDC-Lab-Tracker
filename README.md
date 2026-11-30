@@ -9,17 +9,20 @@ No patient data, passwords or database logins belong in this repository. They li
 | File | What it is |
 |---|---|
 | `index.html` | The tracker itself (the page staff open). |
-| `api.php` | Saves and loads data, and handles the office password. Creates its database tables on first use. |
+| `api.php` | Saves and loads data for the page, and handles the office password. |
+| `data.php` | **All database access**: connecting, creating the tables on first use, reading and writing. Blocked from the web. |
 | `config.sample.php` | Template for `config.php`, which holds the office password and database login. `config.php` is never committed. |
 | `od-sync.php` | Optional link to Open Dental. Only the office's Open Dental gateway can use it (every request is signed with `OD_SYNC_SECRET`). |
 | `tdc-tiles.php` | Optional tiles for the Dental Dashboard (`/tdc/tiles/due-week`, `late`, `to-check`). Only the Dashboard's server can read them, with `TILE_TOKEN`. Counts, case types and dates only, never patient names. |
-| `.htaccess` | Forces HTTPS and keeps `config.php` and the `.git` folder private. |
+| `.htaccess` | Forces HTTPS and keeps `config.php`, `data.php` and the `.git` folder private. |
 
 Requirements: Hostinger web hosting with PHP 8.1 or newer and MySQL.
 
 ## What this app stores, and why
 
-Everything is in one database table (`tdc_docs`). Data access is only in `api.php`, `od-sync.php` and `tdc-tiles.php`, so it can move to the office server later.
+**All data access is in one file, `data.php`.** `api.php` (the page), `od-sync.php` (Open Dental sync) and `tdc-tiles.php` (Dashboard tiles) only call its functions, so when the tracker becomes a TDC Office module (TDC-Office-Plan PLAN.md, phase 6) that's the one file to replace. On the page, `index.html` reads and writes only through its `TDC` data adapter.
+
+Cases, labs, settings and photos are JSON documents in one table (`tdc_docs`):
 
 | Collection | What's in it | Why |
 |---|---|---|
@@ -28,7 +31,18 @@ Everything is in one database table (`tdc_docs`). Data access is only in `api.ph
 | `labs` | Outside labs: contact details, website login, turnaround | Sending cases and checking status |
 | `settings` | Case types, steps, materials, doctors, shades, team initials, logo | Setup choices |
 
-No date of birth, phone, address or insurance is stored. This app runs on Hostinger, which has no BAA, so no new patient fields are added. In the live stage it moves to the office server and reads cases from Open Dental.
+Other tables, none with patient information:
+
+| Table | What's in it | Why |
+|---|---|---|
+| `tdc_meta` | A change counter | Open pages know when to refresh |
+| `tdc_tokens` | Hashes of sign-in cookies, with their expiry | Staying signed in |
+| `tdc_fails` | IP address and time of wrong passwords, kept 15 minutes | Slowing down password guessing |
+| `tdc_secrets` | The Dashboard tile code | Dashboard tiles |
+| `tdc_sync_seen` | Signatures of Open Dental sync requests, kept 10 minutes | Each request is accepted once |
+| `tdc_tile_hits` | Times of tile requests, kept 1 minute | Rate limit |
+
+**Patient information is kept to the minimum.** No phone, address, insurance or email is stored. Date of birth is no longer entered and isn't imported; older cases may still have one from before (shown only on that case and its lab slip). This app runs on Hostinger, which has no BAA, so **no new patient fields are added**. It stays a standalone app on Hostinger for now; becoming a TDC Office module is phase 6 in TDC-Office-Plan PLAN.md, and then its cases come from Open Dental through the gateway.
 
 ## Set up on Hostinger
 

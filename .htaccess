@@ -12,7 +12,7 @@ RewriteRule ^tdc-tiles\.php$ - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
 
 # Keep settings, the Git folder and project files private.
 RewriteRule (^|/)\.git(/|$) - [F,L]
-<FilesMatch "^(config\.php|config\.sample\.php|README\.md|\.gitignore|.*\.sql|.*\.sqlite)$">
+<FilesMatch "^(config\.php|data\.php|config\.sample\.php|README\.md|\.gitignore|.*\.sql|.*\.sqlite)$">
   Require all denied
 </FilesMatch>
 
