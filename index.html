@@ -1888,7 +1888,7 @@ function viewSetup(){
   <div class="sechead"><h2>Backup, import & export</h2></div>
   <div class="card">
     <div class="f"><span class="lbl">Export</span><div class="actions">${S.dl?`<button class="btn" data-expjson>Full backup (.json)</button><button class="btn" data-expcsv>Cases spreadsheet (.csv)</button><button class="btn" data-explabs>Labs (.csv)</button>`:'<span class="hint">Downloads aren\'t available in this view.</span>'}</div></div>
-    <div class="f"><span class="lbl">Import</span><p class="hint">Choose a full backup (.json) to restore it, or a spreadsheet (.csv) of cases with columns like Patient #, Patient, Date of birth, Case type, Made by, Teeth, Shade, Due, Status, Notes. You'll see what changes before anything is saved.</p>
+    <div class="f"><span class="lbl">Import</span><p class="hint">Choose a full backup (.json) to restore it, or a spreadsheet (.csv) of cases with columns like Patient #, Patient, Case type, Made by, Teeth, Shade, Due, Status, Notes. You'll see what changes before anything is saved.</p>
       <div class="actions"><button class="btn" type="button" data-pick="import">Choose file…</button></div>${imp}</div>
   </div>
   <div class="sechead"><h2>Delete cases</h2></div>
@@ -2071,7 +2071,7 @@ function planImport(name,text){
       const steps=buildSteps(t.id,lab);const m=/^(\d+)\s*\/\s*\d+/.exec(g(ix.done));const nd=/ready/.test(stx)||state==="delivered"?steps.length:m?+m[1]:0;
       steps.forEach((s,i)=>{if(i<nd){s.done=true;s.by="import";s.at=Date.now()}});
       const fields={};for(const k in fIx){const v=g(fIx[k]);if(v)fields[k]=v}
-      cases.push({patient:shortName(g(ix.patient)),chart:g(ix.chart),dob:dt(g(ix.dob)),type:t.id,lab,teeth:parseTeeth(g(ix.teeth)),fields,due:dt(g(ix.due)),seat:dt(g(ix.seat)),doctor:g(ix.doctor),rush:/^(y|yes|true|1|x)$/i.test(g(ix.rush)),labNo:g(ix.labNo),tracking:g(ix.tracking),fee:g(ix.fee),sentAt:dt(g(ix.sentAt)),notes:g(ix.notes),steps,state,deliveredAt:state==="delivered"?todayISO():"",createdAt:Date.now(),createdBy:getMe(),updatedAt:Date.now(),log:[{at:Date.now(),by:getMe()||"?",what:"Imported from "+name}]});
+      cases.push({patient:shortName(g(ix.patient)),chart:g(ix.chart),type:t.id,lab,teeth:parseTeeth(g(ix.teeth)),fields,due:dt(g(ix.due)),seat:dt(g(ix.seat)),doctor:g(ix.doctor),rush:/^(y|yes|true|1|x)$/i.test(g(ix.rush)),labNo:g(ix.labNo),tracking:g(ix.tracking),fee:g(ix.fee),sentAt:dt(g(ix.sentAt)),notes:g(ix.notes),steps,state,deliveredAt:state==="delivered"?todayISO():"",createdAt:Date.now(),createdBy:getMe(),updatedAt:Date.now(),log:[{at:Date.now(),by:getMe()||"?",what:"Imported from "+name}]});
     }
     if(!cases.length){toast("No rows with a patient # or name were found.");return}
     S.imp={file:name,kind:"csv",cases,newLabs:[...newLabs.values()],summary:[`${pl(cases.length,"new case")} will be added`,...(newLabs.size?[`${pl(newLabs.size,"new lab")} will be added: ${[...newLabs.values()].map(l=>l.name).join(", ")}`]:[])]};

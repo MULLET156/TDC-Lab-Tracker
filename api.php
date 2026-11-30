@@ -23,7 +23,6 @@ const COOKIE      = 'tdc_auth';
 const TOKEN_DAYS  = 90;
 const MAX_FAILS   = 10;      // failed sign-ins per IP …
 const FAIL_WINDOW = 900;     // … per 15 minutes
-const MAX_DOC     = 1048576; // 1 MB per document
 
 function out(int $code, array $body): void {
     http_response_code($code);
@@ -56,75 +55,14 @@ $req = json_decode($raw, true);
 if (!is_array($req) || !isset($req['op']) || !is_string($req['op'])) fail(400, 'bad_request', 'Bad request.');
 $op = $req['op'];
 
-/* ---------- database ---------- */
-// Shared hosting limits how many database connections can be open at once, so a
-// busy moment is retried a few times before giving up.
-$pdo = null; $driver = 'mysql'; $lastErr = null;
-for ($try = 0; $try < 6 && $pdo === null; $try++) {
-    if ($try > 0) usleep(random_int(150000, 350000) * $try);
-    try {
-        if (defined('DB_DRIVER') && DB_DRIVER === 'sqlite') {
-            $pdo = new PDO('sqlite:' . DB_SQLITE_PATH);
-            $driver = 'sqlite';
-        } else {
-            $pdo = new PDO(
-                'mysql:host=' . DB_HOST . ';dbname=' . DB_NAME . ';charset=utf8mb4',
-                DB_USER, DB_PASS,
-                [PDO::ATTR_EMULATE_PREPARES => false]
-            );
-        }
-    } catch (Throwable $e) { $lastErr = $e; $pdo = null; }
-}
-if ($pdo === null) {
-    $msg = $lastErr ? $lastErr->getMessage() : '';
-    // 1040 too many connections / 1203 max_user_connections: busy, not misconfigured
-    if (preg_match('/\b(1040|1203)\b|max_user_connections|Too many connections/i', $msg)) {
-        fail(503, 'db_busy', 'The database is busy. Try again in a moment.');
-    }
+/* ---------- database (all data access is in data.php) ---------- */
+require __DIR__ . '/data.php';
+try { [$pdo, $driver] = tdc_connect(); }
+catch (Throwable $e) {
+    if (tdc_db_busy($e)) fail(503, 'db_busy', 'The database is busy. Try again in a moment.');
     fail(500, 'db_connect', 'Could not connect to the database. Check the DB_ settings in config.php.');
 }
-$pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-$pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
-
-function ensure_schema(PDO $pdo, string $driver): void {
-    $cs = $driver === 'mysql' ? ' DEFAULT CHARSET=utf8mb4' : '';
-    $pdo->exec("CREATE TABLE IF NOT EXISTS tdc_docs (
-        col VARCHAR(32) NOT NULL,
-        id VARCHAR(191) NOT NULL,
-        data LONGTEXT NOT NULL,
-        state_key VARCHAR(16) NULL,
-        created_key BIGINT NULL,
-        rev BIGINT NOT NULL DEFAULT 0,
-        PRIMARY KEY (col, id)
-    )$cs");
-    $pdo->exec("CREATE TABLE IF NOT EXISTS tdc_meta (
-        k VARCHAR(32) NOT NULL PRIMARY KEY,
-        v BIGINT NOT NULL DEFAULT 0
-    )$cs");
-    $pdo->exec("CREATE TABLE IF NOT EXISTS tdc_tokens (
-        token_hash CHAR(64) NOT NULL PRIMARY KEY,
-        pw_fp CHAR(16) NOT NULL,
-        expires BIGINT NOT NULL
-    )$cs");
-    // Codes made in Setup (the Dashboard tile code). The page's data calls can't read this table.
-    $pdo->exec("CREATE TABLE IF NOT EXISTS tdc_secrets (
-        name VARCHAR(32) NOT NULL PRIMARY KEY,
-        value TEXT NOT NULL
-    )$cs");
-    $pdo->exec("CREATE TABLE IF NOT EXISTS tdc_fails (
-        ip VARCHAR(64) NOT NULL,
-        ts BIGINT NOT NULL
-    )$cs");
-    // Indexes: ignore "already exists" so this stays safe to run every time.
-    foreach (['CREATE INDEX tdc_docs_state ON tdc_docs (col, state_key)',
-              'CREATE INDEX tdc_docs_created ON tdc_docs (col, created_key)',
-              'CREATE INDEX tdc_fails_ip ON tdc_fails (ip, ts)'] as $sql) {
-        try { $pdo->exec($sql); } catch (Throwable $e) { /* exists */ }
-    }
-    $has = $pdo->query("SELECT COUNT(*) AS n FROM tdc_meta WHERE k = 'rev'")->fetch();
-    if ((int)$has['n'] === 0) $pdo->exec("INSERT INTO tdc_meta (k, v) VALUES ('rev', 0)");
-}
-try { ensure_schema($pdo, $driver); }
+try { tdc_schema($pdo, $driver); }
 catch (Throwable $e) { fail(500, 'db_schema', 'Could not set up the database tables.'); }
 
 /* ---------- sign-in ---------- */
@@ -143,11 +81,8 @@ function set_cookie(string $value, int $expires): void {
 function signed_in(PDO $pdo): bool {
     $t = $_COOKIE[COOKIE] ?? '';
     if (!is_string($t) || !preg_match('/^[a-f0-9]{64}$/', $t)) return false;
-    $st = $pdo->prepare('SELECT pw_fp, expires FROM tdc_tokens WHERE token_hash = ?');
-    $st->execute([hash('sha256', $t)]);
-    $row = $st->fetch();
     // A changed office password signs every device out (pw_fp no longer matches).
-    return $row && $row['pw_fp'] === pw_fp() && (int)$row['expires'] > time();
+    return token_valid($pdo, hash('sha256', $t), pw_fp());
 }
 
 if ($op === 'status') {
@@ -167,23 +102,18 @@ if ($op === 'logo') {
 
 if ($op === 'login') {
     $ip = client_ip(); $now = time();
-    $pdo->prepare('DELETE FROM tdc_fails WHERE ts < ?')->execute([$now - FAIL_WINDOW]);
-    $st = $pdo->prepare('SELECT COUNT(*) AS n FROM tdc_fails WHERE ip = ?');
-    $st->execute([$ip]);
-    if ((int)$st->fetch()['n'] >= MAX_FAILS) {
+    if (fails_count($pdo, $ip, FAIL_WINDOW) >= MAX_FAILS) {
         fail(429, 'too_many', 'Too many wrong passwords. Wait 15 minutes and try again.');
     }
     $pw = $req['password'] ?? '';
     if (!is_string($pw) || !hash_equals((string)OFFICE_PASSWORD, $pw)) {
-        $pdo->prepare('INSERT INTO tdc_fails (ip, ts) VALUES (?, ?)')->execute([$ip, $now]);
+        fail_add($pdo, $ip);
         usleep(600000);
         fail(401, 'wrong_password', 'That password isn\'t right.');
     }
     $token = bin2hex(random_bytes(32));
     $exp = $now + TOKEN_DAYS * 86400;
-    $pdo->prepare('DELETE FROM tdc_tokens WHERE expires < ?')->execute([$now]);
-    $pdo->prepare('INSERT INTO tdc_tokens (token_hash, pw_fp, expires) VALUES (?, ?, ?)')
-        ->execute([hash('sha256', $token), pw_fp(), $exp]);
+    token_add($pdo, hash('sha256', $token), pw_fp(), $exp);
     set_cookie($token, $exp);
     out(200, ['ok' => true]);
 }
@@ -191,7 +121,7 @@ if ($op === 'login') {
 if ($op === 'logout') {
     $t = $_COOKIE[COOKIE] ?? '';
     if (is_string($t) && $t !== '') {
-        $pdo->prepare('DELETE FROM tdc_tokens WHERE token_hash = ?')->execute([hash('sha256', $t)]);
+        token_delete($pdo, hash('sha256', $t));
     }
     set_cookie('', 1);
     out(200, ['ok' => true]);
@@ -214,53 +144,6 @@ function data_ok($d): array {
     if (!is_array($d) || (count($d) > 0 && array_is_list($d))) fail(400, 'invalid_argument', 'Document must be an object.');
     return $d;
 }
-function enc(array $d): string {
-    $j = json_encode((object)$d, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-    if ($j === false || strlen($j) > MAX_DOC) fail(400, 'invalid_argument', 'Document too large.');
-    return $j;
-}
-function state_key(array $d): ?string { return (isset($d['state']) && is_string($d['state'])) ? substr($d['state'], 0, 16) : null; }
-function created_key(array $d): ?int { return (isset($d['createdAt']) && is_numeric($d['createdAt'])) ? (int)$d['createdAt'] : null; }
-function bump(PDO $pdo): int {
-    $pdo->exec("UPDATE tdc_meta SET v = v + 1 WHERE k = 'rev'");
-    return (int)$pdo->query("SELECT v FROM tdc_meta WHERE k = 'rev'")->fetch()['v'];
-}
-function current_rev(PDO $pdo): int { return (int)$pdo->query("SELECT v FROM tdc_meta WHERE k = 'rev'")->fetch()['v']; }
-function load(PDO $pdo, string $col, string $id): ?array {
-    $st = $pdo->prepare('SELECT data FROM tdc_docs WHERE col = ? AND id = ?');
-    $st->execute([$col, $id]);
-    $r = $st->fetch();
-    return $r ? (json_decode($r['data'], true) ?: []) : null;
-}
-function save(PDO $pdo, string $col, string $id, array $d, bool $own = true): int {
-    if (!$own) {
-        $rev = bump($pdo);
-        $st = $pdo->prepare('SELECT COUNT(*) AS n FROM tdc_docs WHERE col = ? AND id = ?');
-        $st->execute([$col, $id]);
-        if ((int)$st->fetch()['n'] > 0) {
-            $pdo->prepare('UPDATE tdc_docs SET data = ?, state_key = ?, created_key = ?, rev = ? WHERE col = ? AND id = ?')->execute([enc($d), state_key($d), created_key($d), $rev, $col, $id]);
-        } else {
-            $pdo->prepare('INSERT INTO tdc_docs (col, id, data, state_key, created_key, rev) VALUES (?, ?, ?, ?, ?, ?)')->execute([$col, $id, enc($d), state_key($d), created_key($d), $rev]);
-        }
-        return $rev;
-    }
-    $pdo->beginTransaction();
-    try {
-        $rev = bump($pdo);
-        $st = $pdo->prepare('SELECT COUNT(*) AS n FROM tdc_docs WHERE col = ? AND id = ?');
-        $st->execute([$col, $id]);
-        if ((int)$st->fetch()['n'] > 0) {
-            $pdo->prepare('UPDATE tdc_docs SET data = ?, state_key = ?, created_key = ?, rev = ? WHERE col = ? AND id = ?')
-                ->execute([enc($d), state_key($d), created_key($d), $rev, $col, $id]);
-        } else {
-            $pdo->prepare('INSERT INTO tdc_docs (col, id, data, state_key, created_key, rev) VALUES (?, ?, ?, ?, ?, ?)')
-                ->execute([$col, $id, enc($d), state_key($d), created_key($d), $rev]);
-        }
-        $pdo->commit();
-        return $rev;
-    } catch (Throwable $e) { $pdo->rollBack(); throw $e; }
-}
-
 function read_get(PDO $pdo, array $r): array {
     $col = col_ok($r['col'] ?? null); $id = id_ok($r['id'] ?? null);
     $d = load($pdo, $col, $id);
@@ -268,11 +151,11 @@ function read_get(PDO $pdo, array $r): array {
 }
 function read_query(PDO $pdo, array $r): array {
     $col = col_ok($r['col'] ?? null);
-    $sql = 'SELECT id, data FROM tdc_docs WHERE col = ?'; $args = [$col];
+    $f = [];
     foreach (($r['where'] ?? []) as $w) {
         // A photo's case: photo ids start with the case id and "~".
         if (is_array($w) && count($w) === 3 && $w[0] === 'caseId' && $w[1] === '==' && is_string($w[2]) && preg_match('/^[A-Za-z0-9\-]{1,100}$/', $w[2])) {
-            $sql .= ' AND id LIKE ?'; $args[] = $w[2] . '~%';
+            $f['idPrefix'] = $w[2] . '~';
             continue;
         }
         // Otherwise only a case's status can be filtered on; it has its own column.
@@ -280,21 +163,16 @@ function read_query(PDO $pdo, array $r): array {
         $vals = $w[1] === 'in' ? $w[2] : ($w[1] === '==' ? [$w[2]] : null);
         if (!is_array($vals) || count($vals) === 0 || count($vals) > 10) fail(400, 'invalid_argument', 'Unsupported filter.');
         foreach ($vals as $v) if (!is_string($v)) fail(400, 'invalid_argument', 'Unsupported filter.');
-        $sql .= ' AND state_key IN (' . implode(',', array_fill(0, count($vals), '?')) . ')';
-        array_push($args, ...$vals);
+        $f['states'] = array_merge($f['states'] ?? [], $vals);
     }
     $ob = $r['orderBy'] ?? null;
     if ($ob !== null) {
         if (!is_array($ob) || ($ob[0] ?? '') !== 'createdAt') fail(400, 'invalid_argument', 'Unsupported order.');
-        $sql .= ' ORDER BY created_key ' . ((($ob[1] ?? 'asc') === 'desc') ? 'DESC' : 'ASC') . ', id';
-    } else {
-        $sql .= ' ORDER BY id';
+        $f['order'] = (($ob[1] ?? 'asc') === 'desc') ? 'desc' : 'asc';
     }
-    $lim = max(1, min(5000, (int)($r['limit'] ?? 5000)));
-    $sql .= ' LIMIT ' . $lim;
-    $st = $pdo->prepare($sql); $st->execute($args);
+    $f['limit'] = (int)($r['limit'] ?? 5000);
     $docs = [];
-    foreach ($st->fetchAll() as $row) $docs[] = ['id' => $row['id'], 'data' => (object)(json_decode($row['data'], true) ?: [])];
+    foreach (query_docs($pdo, $col, $f) as $row) $docs[] = ['id' => $row['id'], 'data' => (object)$row['data']];
     return ['docs' => $docs];
 }
 
@@ -308,13 +186,11 @@ try {
             // A TILE_TOKEN in config.php wins and can't be changed from Setup.
             $do = (string)($req['do'] ?? 'status');
             $inCfg = defined('TILE_TOKEN') && strlen((string)TILE_TOKEN) >= 32;
-            $get = function () use ($pdo): string { $st = $pdo->prepare('SELECT value FROM tdc_secrets WHERE name = ?'); $st->execute(['TILE_TOKEN']); $r = $st->fetch(); return $r ? (string)$r['value'] : ''; };
             if ($do === 'new' || $do === 'off') {
                 if ($inCfg) fail(409, 'in_config', 'The tile code is set in config.php on the server, so change it there.');
-                $pdo->prepare('DELETE FROM tdc_secrets WHERE name = ?')->execute(['TILE_TOKEN']);
-                if ($do === 'new') $pdo->prepare('INSERT INTO tdc_secrets (name, value) VALUES (?, ?)')->execute(['TILE_TOKEN', bin2hex(random_bytes(32))]);
+                secret_set($pdo, 'TILE_TOKEN', $do === 'new' ? bin2hex(random_bytes(32)) : '');
             } elseif ($do !== 'status' && $do !== 'show') fail(400, 'invalid_argument', 'Bad request.');
-            $k = $inCfg ? (string)TILE_TOKEN : $get();
+            $k = $inCfg ? (string)TILE_TOKEN : secret_get($pdo, 'TILE_TOKEN');
             $o = ['ok' => true, 'set' => $k !== '', 'source' => $inCfg ? 'config' : ($k !== '' ? 'setup' : '')];
             if ($do !== 'status' && $k !== '') $o['key'] = $k;
             out(200, $o);
@@ -353,8 +229,7 @@ try {
                                    if ($cur === null) break;
                                    foreach (data_ok($w['data'] ?? null) as $k => $v) $cur[$k] = $v;
                                    $rev = save($pdo, $col, $id, $cur, false); break;
-                    case 'delete': $rev = bump($pdo);
-                                   $pdo->prepare('DELETE FROM tdc_docs WHERE col = ? AND id = ?')->execute([$col, $id]); break;
+                    case 'delete': $rev = delete_doc($pdo, $col, $id, false); break;
                     default: fail(400, 'invalid_argument', 'Bad write.');
                 }
             }
@@ -383,11 +258,7 @@ try {
 
         case 'delete': {
             $col = col_ok($req['col'] ?? null); $id = id_ok($req['id'] ?? null);
-            $pdo->beginTransaction();
-            $rev = bump($pdo);
-            $pdo->prepare('DELETE FROM tdc_docs WHERE col = ? AND id = ?')->execute([$col, $id]);
-            $pdo->commit();
-            out(200, ['ok' => true, 'rev' => $rev]);
+            out(200, ['ok' => true, 'rev' => delete_doc($pdo, $col, $id)]);
         }
 
         default:
@@ -395,6 +266,7 @@ try {
     }
 } catch (Throwable $e) {
     if ($pdo->inTransaction()) $pdo->rollBack();
+    if ($e instanceof TdcTooLarge) fail(400, 'invalid_argument', 'Document too large.');
     error_log('tdc api: ' . $e->getMessage());
     fail(503, 'unavailable', 'The server had a problem saving or loading. Try again.');
 }

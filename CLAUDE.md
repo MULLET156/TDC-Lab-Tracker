@@ -18,4 +18,7 @@ This app is part of Toledo Dental Care's office apps and shares one look with th
 - **Merge as you go** (Ryan, 2026-11-16): merge your own PR once your checks pass, then open the live site right away and check what you changed; if anything broke, revert the PR at once. Contract changes still need Ryan's OK first.
 - Test locally before a PR: copy `config.sample.php` to `config.php`, set `DB_DRIVER` to `sqlite`, run `php -S 127.0.0.1:8000` in this folder, and use made-up data only.
 - No patient data, passwords or keys in code, commits, issues, PRs or screenshots.
+- **Stays a standalone app on Hostinger** (Ryan, 2026-11-29). Becoming a TDC Office module is phase 6 in TDC-Office-Plan PLAN.md: don't start that work.
+- **All database access goes through `data.php`.** No SQL or `new PDO` in `api.php`, `od-sync.php`, `tdc-tiles.php` or new files. Keep README › "What this app stores, and why" up to date when anything stored changes.
+- **No new patient fields** (no birthdates, phone numbers, insurance). Show the minimum, and never put patient details in logs, emails or URLs.
 - Write for Ryan: plain language, with a short "How to test" section in each PR.

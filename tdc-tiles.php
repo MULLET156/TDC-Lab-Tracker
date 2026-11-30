@@ -42,37 +42,24 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET') tile_fail(405, 'method');
 $id = (string)($_GET['id'] ?? '');
 if (!in_array($id, TILE_IDS, true)) tile_fail(404, 'not_found');
 
-/* ---------- database (same settings as api.php) ---------- */
-try {
-    if (defined('DB_DRIVER') && DB_DRIVER === 'sqlite') {
-        $pdo = new PDO('sqlite:' . DB_SQLITE_PATH); $driver = 'sqlite';
-    } else {
-        $pdo = new PDO('mysql:host=' . DB_HOST . ';dbname=' . DB_NAME . ';charset=utf8mb4', DB_USER, DB_PASS,
-            [PDO::ATTR_EMULATE_PREPARES => false]);
-        $driver = 'mysql';
-    }
-    $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-    $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
-    $cs = $driver === 'mysql' ? ' DEFAULT CHARSET=utf8mb4' : '';
-    $pdo->exec("CREATE TABLE IF NOT EXISTS tdc_tile_hits (ts BIGINT NOT NULL)$cs");
-} catch (Throwable $e) { tile_fail(503, 'unavailable'); }
+/* ---------- database (all data access is in data.php) ---------- */
+require __DIR__ . '/data.php';
+try { [$pdo, $driver] = tdc_connect(2); tdc_schema($pdo, $driver); }
+catch (Throwable $e) { tile_fail(503, 'unavailable'); }
 
 /* ---------- the tile code: config.php wins, otherwise the one made in Setup. None = tiles off (404). ---------- */
 $token = (defined('TILE_TOKEN') && strlen((string)TILE_TOKEN) >= 32) ? (string)TILE_TOKEN : '';
 if ($token === '') {
-    try { $r = $pdo->query("SELECT value FROM tdc_secrets WHERE name = 'TILE_TOKEN'")->fetch(); $token = $r ? (string)$r['value'] : ''; }
-    catch (Throwable $e) { $token = ''; }   // table not made yet: tiles are off
+    try { $token = secret_get($pdo, 'TILE_TOKEN'); }
+    catch (Throwable $e) { $token = ''; }
 }
 if (strlen($token) < 32) tile_fail(404, 'not_found');
 
 /* ---------- rate limit (counts every request, good token or not) ---------- */
 try {
-    $now = time();
-    $pdo->prepare('DELETE FROM tdc_tile_hits WHERE ts < ?')->execute([$now - TILE_RATE_WIN]);
-    $n = (int)$pdo->query('SELECT COUNT(*) AS n FROM tdc_tile_hits')->fetch()['n'];
-    if ($n >= TILE_RATE_MAX) { header('Retry-After: ' . TILE_RATE_WIN); tile_fail(429, 'rate_limited'); }
-    $pdo->prepare('INSERT INTO tdc_tile_hits (ts) VALUES (?)')->execute([$now]);
+    $n = tile_hit($pdo, TILE_RATE_WIN);
 } catch (Throwable $e) { tile_fail(503, 'unavailable'); }
+if ($n >= TILE_RATE_MAX) { header('Retry-After: ' . TILE_RATE_WIN); tile_fail(429, 'rate_limited'); }
 
 /* ---------- token (constant-time) ---------- */
 $auth = (string)($_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '');
@@ -90,19 +77,14 @@ $weekIso = $today->modify('+6 days')->format('Y-m-d');
 
 try {
     $cases = [];
-    $st = $pdo->query("SELECT id, data FROM tdc_docs WHERE col = 'cases' AND (state_key IS NULL OR state_key NOT IN ('delivered','cancelled'))");
-    foreach ($st as $row) { $c = json_decode((string)$row['data'], true); if (is_array($c)) { $c['id'] = (string)$row['id']; $cases[] = $c; } }
+    foreach (query_docs($pdo, 'cases', ['notStates' => ['delivered', 'cancelled']]) as $row) { $c = $row['data']; $c['id'] = (string)$row['id']; $cases[] = $c; }
     $labsIn = ['inhouse' => true];
-    foreach ($pdo->query("SELECT id, data FROM tdc_docs WHERE col = 'labs'") as $row) {
-        $l = json_decode((string)$row['data'], true);
-        if (is_array($l) && !empty($l['inhouse'])) $labsIn[(string)$row['id']] = true;
-    }
+    foreach (all_docs($pdo, 'labs') as $lid => $l) if (!empty($l['inhouse'])) $labsIn[(string)$lid] = true;
     $typeNames = ['crown' => 'Crown (CEREC)', 'bridge' => 'Bridge', 'temp' => 'Printed temporary (C&B)', 'impcrown' => 'Implant crown (Ti-base)',
         'abut' => 'Custom abutment (Ti-base)', 'guide' => 'Implant plan & surgical guide', 'healret' => 'Healing retainer (temporary smile)',
         'nightguard' => 'Night guard', 'retainer' => 'Retainer', 'model' => 'Printed model', 'partial' => 'Flexible partial denture',
         'fulldenture' => 'Full denture', 'immdenture' => 'Immediate denture', 'smiledesign' => 'Smile design', 'mockup' => 'Smile mock-up / try-in', 'other' => 'Other'];
-    $tr = $pdo->query("SELECT data FROM tdc_docs WHERE col = 'settings' AND id = 'types'")->fetch();
-    $td = $tr ? json_decode((string)$tr['data'], true) : null;
+    $td = load($pdo, 'settings', 'types');
     if (is_array($td) && is_array($td['types'] ?? null)) {
         foreach ($td['types'] as $t) if (is_array($t) && isset($t['id'], $t['name'])) $typeNames[(string)$t['id']] = (string)$t['name'];
     }

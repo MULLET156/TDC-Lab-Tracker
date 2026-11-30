@@ -67,76 +67,18 @@ if (!hash_equals(hash_hmac('sha256', $ts . '.' . $raw, (string)OD_SYNC_SECRET), 
 $req = json_decode($raw, true);
 if (!is_array($req) || !isset($req['op']) || !is_string($req['op'])) fail(400, 'bad_request', 'Bad request.');
 
-/* ---------- database (same tables as api.php) ---------- */
-$pdo = null; $driver = 'mysql'; $lastErr = null;
-for ($try = 0; $try < 6 && $pdo === null; $try++) {
-    if ($try > 0) usleep(random_int(150000, 350000) * $try);
-    try {
-        if (defined('DB_DRIVER') && DB_DRIVER === 'sqlite') {
-            $pdo = new PDO('sqlite:' . DB_SQLITE_PATH);
-            $driver = 'sqlite';
-        } else {
-            $pdo = new PDO('mysql:host=' . DB_HOST . ';dbname=' . DB_NAME . ';charset=utf8mb4', DB_USER, DB_PASS,
-                [PDO::ATTR_EMULATE_PREPARES => false]);
-        }
-    } catch (Throwable $e) { $lastErr = $e; $pdo = null; }
-}
-if ($pdo === null) fail(503, 'db_busy', 'Could not connect to the database. Try again shortly.');
-$pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-$pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
-
+/* ---------- database (all data access is in data.php) ---------- */
+require __DIR__ . '/data.php';
+try { [$pdo, $driver] = tdc_connect(); }
+catch (Throwable $e) { fail(503, 'db_busy', 'Could not connect to the database. Try again shortly.'); }
 try {
-    $cs = $driver === 'mysql' ? ' DEFAULT CHARSET=utf8mb4' : '';
-    $pdo->exec("CREATE TABLE IF NOT EXISTS tdc_docs (
-        col VARCHAR(32) NOT NULL, id VARCHAR(191) NOT NULL, data LONGTEXT NOT NULL,
-        state_key VARCHAR(16) NULL, created_key BIGINT NULL, rev BIGINT NOT NULL DEFAULT 0,
-        PRIMARY KEY (col, id))$cs");
-    $pdo->exec("CREATE TABLE IF NOT EXISTS tdc_meta (k VARCHAR(32) NOT NULL PRIMARY KEY, v BIGINT NOT NULL DEFAULT 0)$cs");
-    $pdo->exec("CREATE TABLE IF NOT EXISTS tdc_sync_seen (sig CHAR(64) NOT NULL PRIMARY KEY, ts BIGINT NOT NULL)$cs");
-    $has = $pdo->query("SELECT COUNT(*) AS n FROM tdc_meta WHERE k = 'rev'")->fetch();
-    if ((int)$has['n'] === 0) $pdo->exec("INSERT INTO tdc_meta (k, v) VALUES ('rev', 0)");
+    tdc_schema($pdo, $driver);
     // A signed request is accepted once.
-    $pdo->prepare('DELETE FROM tdc_sync_seen WHERE ts < ?')->execute([time() - 2 * SYNC_WINDOW]);
-    $pdo->prepare('INSERT INTO tdc_sync_seen (sig, ts) VALUES (?, ?)')->execute([$sig, time()]);
+    sync_seen_once($pdo, $sig, SYNC_WINDOW);
 } catch (Throwable $e) {
     if (stripos($e->getMessage(), 'duplicate') !== false || stripos($e->getMessage(), 'UNIQUE') !== false) fail(409, 'replay', 'This request was already received.');
     error_log('tdc od-sync: ' . $e->getMessage());
     fail(503, 'unavailable', 'Database problem. Try again shortly.');
-}
-
-function bump(PDO $pdo): int {
-    $pdo->exec("UPDATE tdc_meta SET v = v + 1 WHERE k = 'rev'");
-    return (int)$pdo->query("SELECT v FROM tdc_meta WHERE k = 'rev'")->fetch()['v'];
-}
-function load(PDO $pdo, string $col, string $id): ?array {
-    $st = $pdo->prepare('SELECT data FROM tdc_docs WHERE col = ? AND id = ?');
-    $st->execute([$col, $id]);
-    $r = $st->fetch();
-    return $r ? (json_decode($r['data'], true) ?: []) : null;
-}
-function save(PDO $pdo, string $col, string $id, array $d): void {
-    $j = json_encode((object)$d, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-    if ($j === false || strlen($j) > 1048576) throw new RuntimeException('document too large');
-    $rev = bump($pdo);
-    $state = (isset($d['state']) && is_string($d['state'])) ? substr($d['state'], 0, 16) : null;
-    $created = (isset($d['createdAt']) && is_numeric($d['createdAt'])) ? (int)$d['createdAt'] : null;
-    $st = $pdo->prepare('SELECT COUNT(*) AS n FROM tdc_docs WHERE col = ? AND id = ?');
-    $st->execute([$col, $id]);
-    if ((int)$st->fetch()['n'] > 0) {
-        $pdo->prepare('UPDATE tdc_docs SET data = ?, state_key = ?, created_key = ?, rev = ? WHERE col = ? AND id = ?')
-            ->execute([$j, $state, $created, $rev, $col, $id]);
-    } else {
-        $pdo->prepare('INSERT INTO tdc_docs (col, id, data, state_key, created_key, rev) VALUES (?, ?, ?, ?, ?, ?)')
-            ->execute([$col, $id, $j, $state, $created, $rev]);
-    }
-}
-function all_docs(PDO $pdo, string $col, string $prefix = ''): array {
-    $sql = 'SELECT id, data FROM tdc_docs WHERE col = ?'; $args = [$col];
-    if ($prefix !== '') { $sql .= ' AND id LIKE ?'; $args[] = $prefix . '%'; }
-    $st = $pdo->prepare($sql); $st->execute($args);
-    $docs = [];
-    foreach ($st->fetchAll() as $r) $docs[$r['id']] = json_decode($r['data'], true) ?: [];
-    return $docs;
 }
 
 /* ---------- helpers ---------- */
@@ -176,7 +118,7 @@ function lab_for(PDO $pdo, array &$labs, string $name, bool $inHouse, array &$no
     $id = substr(bin2hex(random_bytes(10)), 0, 20);
     $lab = ['name' => $name, 'contact' => '', 'phone' => '', 'email' => '', 'website' => '', 'account' => '', 'portal' => '',
             'password' => '', 'turnaround' => '', 'address' => '', 'notes' => 'Added automatically from Open Dental.', 'createdAt' => now_ms()];
-    save($pdo, 'labs', $id, $lab);
+    save($pdo, 'labs', $id, $lab, false);
     $labs[$id] = $lab;
     $notes[] = 'Added lab "' . $name . '" from Open Dental';
     return $id;
@@ -239,7 +181,7 @@ try {
                 ];
                 // Already finished in Open Dental: don't ask Open Dental again.
                 if ($od['checked'] !== '') $c['od']['readyReported'] = $now;
-                save($pdo, 'cases', $key, $c);
+                save($pdo, 'cases', $key, $c, false);
                 $created++;
                 continue;
             }
@@ -279,7 +221,7 @@ try {
                 $c['log'] = log_add($c, 'Open Dental: ' . implode('; ', $changed));
                 $c['updatedAt'] = now_ms(); $c['updatedBy'] = 'Open Dental';
             }
-            save($pdo, 'cases', $key, $c);
+            save($pdo, 'cases', $key, $c, false);
             $updated++;
         }
         $pdo->commit();
@@ -336,7 +278,7 @@ try {
                     if (preg_match('/in-house case|not found/', $reason)) $od[$ev === 'sent' ? 'sentReported' : 'readyReported'] = -1;
                 }
                 $c['od'] = $od;
-                save($pdo, 'cases', $key, $c);
+                save($pdo, 'cases', $key, $c, false);
                 $n++;
             }
         }
