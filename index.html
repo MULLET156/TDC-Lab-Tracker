@@ -1,7 +1,7 @@
 <!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}/* colour-coded header buttons, the same in all three apps: lists = navy, new = the app colour, log = olive, setup = grey */
 :root{--hb-nav:#1c3466;--hb-nav-soft:#dfe6f4;--hb-log:#4E5833;--hb-log-soft:#e5e9d8;--hb-set:#46575B;--hb-set-soft:#E4EAEA;--hb-fg:#ffffff}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--hb-nav:#93b4ff;--hb-nav-soft:#1d2a44;--hb-log:#b5c48a;--hb-log-soft:#2a3322;--hb-set:#b7c4c6;--hb-set-soft:#26343a;--hb-fg:#111a1d}}
-:root[data-theme="dark"]{--hb-nav:#93b4ff;--hb-nav-soft:#1d2a44;--hb-log:#b5c48a;--hb-log-soft:#2a3322;--hb-set:#b7c4c6;--hb-set-soft:#26343a;--hb-fg:#111a1d}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--hb-nav:#85A1DE;--hb-nav-soft:#1d2a44;--hb-log:#99AA6B;--hb-log-soft:#2a3322;--hb-set:#90A5AA;--hb-set-soft:#26343a;--hb-fg:#111a1d}}
+:root[data-theme="dark"]{--hb-nav:#85A1DE;--hb-nav-soft:#1d2a44;--hb-log:#99AA6B;--hb-log-soft:#2a3322;--hb-set:#90A5AA;--hb-set-soft:#26343a;--hb-fg:#111a1d}
 @media (min-width:641px){
 header nav.tabs button.alltab{border:1.5px solid var(--hb-nav);background:var(--hb-nav-soft);color:var(--hb-nav)}
 header nav.tabs button.alltab[aria-current="page"]{background:var(--hb-nav);border-color:var(--hb-nav);color:var(--hb-fg)}
@@ -38,7 +38,7 @@ html .tdc-gh:has(.kdot)::before{display:none!important}
   --accent:#4e5833; --accent-fg:#ffffff; --accent-soft:#e5e9d8;
   --out:#2f557f; --out-soft:#e0e8f2;
   --prog:#2b5fae; --prog-soft:#e0e9f7; --ready:#2c7638; --ready-soft:#dcefdf;
-  --hold:#8a4b00; --hold-soft:#fbead2; --late:#b3261e; --late-soft:#f9dedb; --new:#767d74; --new-soft:#ebece6;
+  --hold:#8a4b00; --hold-soft:#fbead2; --late:#b3261e; --late-soft:#f9dedb; --new:#56696E; --new-soft:#E9EEEF;
   --f-ui:"Figtree",system-ui,-apple-system,"Segoe UI",sans-serif;
   --f-mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;
   --f-display:"Archivo","Arial Narrow",system-ui,sans-serif;
@@ -603,7 +603,7 @@ nav.tabs button.newtab[aria-current="page"]{background:var(--accent);color:var(-
 <input type="file" id="filePick" tabindex="-1" aria-hidden="true" style="position:fixed;left:-9999px;width:1px;height:1px;opacity:0">
 <style>
 /* calm palette: red, amber and green only flag what needs attention; olive is for actions; everything else is neutral */
-:root:root:root{--out:var(--slate);--out-soft:var(--sunk);--prog:var(--slate);--prog-soft:var(--sunk);--new:var(--muted)}
+:root:root:root{--out:var(--slate);--out-soft:var(--sunk);--prog:var(--slate);--prog-soft:var(--sunk)}
 [data-k=n]{--kc:var(--line)}
 .kdot{display:none!important}
 .crow[data-k]{background:var(--surface)}
