@@ -28,7 +28,7 @@ header #setupBtn[aria-pressed="true"]{background:var(--hb-set);border-color:var(
 .tdc-gh.rdy{--gc:var(--ready);--gc-soft:var(--ready-soft)}
 .tdc-gh:not(.g911):not(.late):not(.nnd):not(.rdy):not(.cathead){--gc:var(--new);--gc-soft:var(--new-soft)}
 html .tdc-gh:has(.kdot)::before{display:none!important}
-@media (pointer:coarse) and (max-width:640px){html #who{width:84px!important}}
+@media (pointer:coarse) and (max-width:640px){html #who{width:auto!important;min-width:72px!important;max-width:120px!important}}
 </style>
 <style>
 /* Layout: one working column. Sticky header with who's-working + tabs; Cases list grouped by due date; case detail opens as a sheet with the step checklist on top */
