@@ -7,7 +7,8 @@
 // (lib/demo.js), when the gateway switches between demo and real, or on a recheck.
 //
 // Reports used (opendental-claude core/reports.js, the "lab" gateway preset):
-//   lab_cases_open   open lab cases (not yet checked) with the linked seat appointment
+//   lab_cases_for_sync  open lab cases plus those checked in the last KEEP_DAYS days, with
+//                       the seat appointment and its status (the "Ready to deliver" group)
 // API reads (lab preset): labcases/{n}, patients/{n} (name only), laboratories, providers,
 // appointments/{n}. Writes: the shared od_update_lab_case_status tool (checks the case
 // belongs to the patient, keeps the steps in order, and reads the case back).
@@ -52,25 +53,29 @@ function doctorName(p) {
   return [p.FName, p.LName].map((x) => String(x || '').trim()).filter(Boolean).join(' ') || String(p.Abbr || '');
 }
 
-/** One row of lab_cases_open, as the pages and tiles use it. */
+const KEEP_DAYS = 30;
+const SINCE_YEARS = 3;
+
+/** One row of lab_cases_for_sync (or lab_cases_open), as the pages and tiles use it. */
 function caseFromRow(r) {
+  const lname = r.LastName !== undefined ? r.LastName : r.LName;
+  const fname = r.FirstInitial !== undefined ? r.FirstInitial : r.FName;
+  const aptStatus = r.SeatStatus !== undefined ? r.SeatStatus : r.AptStatus;
   return {
     labCaseNum: Number(r.LabCaseNum),
     patNum: Number(r.PatNum),
-    patient: shortName(r.LName, r.FName),
-    lastName: String(r.LName || '').trim(),
+    patient: shortName(lname, fname),
+    lastName: String(lname || '').trim(),
     lab: String(r.Lab || ''),
     provNum: Number(r.ProvNum) || null,
     created: odDay(r.DateTimeCreated),
     sent: odDay(r.DateTimeSent),
     due: odDay(r.DateTimeDue),
     received: odDay(r.DateTimeRecd),
+    checked: odDay(r.DateTimeChecked),
     aptNum: Number(r.AptNum) || null,
     seat: odDateTime(r.SeatAppt),
-    seatDone: Number(r.AptStatus) === 2,
-    status: String(r.Status || ''),
-    overdue: Number(r.Overdue) === 1,
-    seatRisk: Number(r.SeatRisk) === 1,
+    seatDone: aptStatusName(aptStatus) === 'Complete',
   };
 }
 
@@ -154,12 +159,14 @@ function createData({ gatewayUrl, gatewayKey, demoOnly, client, now = () => Date
     return value;
   }
 
-  /** Open lab cases (not yet checked in Open Dental). Throws { code: 'paused' } when patient pages must stop. */
+  /** Open lab cases, and checked ones until delivered (up to KEEP_DAYS). Throws { code: 'paused' } when patient pages must stop. */
   async function openCases() {
     const g = await ready();
     if (!g.ok) throw Object.assign(new Error(g.reason), { code: isOff() ? 'off' : 'paused' });
-    const rows = await cached('lab_cases_open', { days_ahead: 7, limit: 2000 });
-    return rows.map(caseFromRow);
+    const since = new Date(now() - SINCE_YEARS * 365 * 864e5).toISOString().slice(0, 10);
+    const rows = await cached('lab_cases_for_sync', { since, keep_days: KEEP_DAYS, limit: 2000 });
+    // Checked and its seat appointment is done: delivered, off the board.
+    return rows.map(caseFromRow).filter((c) => !(c.checked && c.seatDone));
   }
 
   /** The client, only when the demo/real check allows patient data right now. */
@@ -237,7 +244,25 @@ function createData({ gatewayUrl, gatewayKey, demoOnly, client, now = () => Date
     return cachedGet('/laboratories');
   }
 
-  return { checkNow, recheck, ready, setGatewayKey, isOff, openCases, caseDetail, setStep, labCasesFor, labs, guard: () => ({ ...guard }) };
+  /**
+   * The Hostinger sync's case keys ("od-" + 24 hex) → LabCaseNum, from the gateway
+   * (lab_sync_keys). null when the gateway can't (no LAB_SYNC_SECRET there).
+   */
+  async function syncKeys(keys) {
+    const o = await live();
+    const out = new Map();
+    for (let i = 0; i < keys.length; i += 2000) {
+      let r;
+      try { r = await o.action('lab_sync_keys', { keys: keys.slice(i, i + 2000) }); } catch (e) {
+        if (e && (e.code === 'not_configured' || e.status === 503 || e.status === 403 || e.status === 404)) return null;
+        throw e;
+      }
+      for (const m of (r && r.matches) || []) if (m && m.key && Number(m.labCaseNum)) out.set(String(m.key), Number(m.labCaseNum));
+    }
+    return out;
+  }
+
+  return { checkNow, recheck, ready, setGatewayKey, isOff, openCases, caseDetail, setStep, labCasesFor, labs, syncKeys, guard: () => ({ ...guard }) };
 }
 
 module.exports = { createData, caseFromRow, shortName, odDay, odDateTime, doctorName };

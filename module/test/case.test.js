@@ -111,3 +111,15 @@ test('dates from another year show the year', () => {
   assert.strictEqual(dayLabel('2025-12-22', '2026-12-05'), 'Dec 22, 2025');
   assert.strictEqual(dayLabel('2026-03-03', '2026-12-05'), 'Mar 3');
 });
+
+test('board: checked cases wait under Ready to deliver until their seat appointment is done', async () => {
+  const r = await call(mod.port, 'GET', '/');
+  assert.match(r.text, /<span>Ready to deliver<\/span><span class="tdc-gcount">1<\/span>/);
+  assert.match(r.text, /P\. Placeholder/);
+  assert.doesNotMatch(r.text, /G\. Gone/);
+  assert.match(r.text, /<span class="tdc-count">4 open<\/span>/);
+  const q = gw.calls.find((c) => c.report === 'lab_cases_for_sync');
+  assert.deepStrictEqual(Object.keys(q.params).sort(), ['keep_days', 'limit', 'since']);
+  // the late case with its seat appointment tomorrow is flagged 911
+  assert.match(r.text, /B\. Sampleton[\s\S]*?tdc-chip-911/);
+});

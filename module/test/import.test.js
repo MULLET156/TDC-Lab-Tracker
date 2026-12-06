@@ -135,3 +135,23 @@ test('two equally good Open Dental cases: left for a person', async () => {
   assert.strictEqual(plan.matched.length, 0);
   assert.strictEqual(plan.needsMatch.length, 1);
 });
+
+test('synced cases are matched by their key when the gateway can, even without a patient number', async () => {
+  const b = backup();
+  b.cases[0].patNum = null; b.cases[0].od.last = {}; // nothing else to match on
+  gw.syncKeys = { 'od-aaaaaaaaaaaaaaaaaaaaaaaa': 701 };
+  await upload(b);
+  const r = await waitReady();
+  assert.match(r.text, /1 by the Open Dental sync's own key, 1 by patient, lab and dates/);
+  assert.strictEqual(gw.calls.find((c) => c.action === 'lab_sync_keys').count, 1);
+  const jobId = /name="job" value="([0-9a-f]+)"/.exec(r.text)[1];
+  await call(mod.port, 'POST', '/settings/import/apply', { roles: 'admin', form: { job: jobId } });
+  assert.strictEqual(mod.store.getCase(701).notes, 'Fake note one');
+});
+
+test('without LAB_SYNC_SECRET on the gateway the import says so and matches by dates', async () => {
+  await upload(backup());
+  const r = await waitReady();
+  assert.match(r.text, /needs LAB_SYNC_SECRET/);
+  assert.match(r.text, /<strong>2<\/strong>/);
+});
