@@ -84,3 +84,22 @@ test('the photos import needs the cases imported first, and the right file', asy
   r = await call(mod.port, 'POST', '/settings/photos', { roles: 'admin', file: { name: 'photos', filename: 'x.json', data: '{"app":"tdc-lab-cases"}' } });
   assert.match(r.text, /isn't a Lab Tracker photos file/);
 });
+
+test('case label: printer sizes, the case on it, QR drawn in the browser', async () => {
+  await call(mod.port, 'POST', '/case/703/details', { form: { type: 'crown', teeth: '3', f_shade: 'A2', rush: 'on' } });
+  let r = await call(mod.port, 'GET', '/case/703/label');
+  assert.strictEqual(r.status, 200);
+  assert.match(r.text, /<option value="d30252" selected>DYMO 30252/);
+  assert.match(r.text, /width:3\.5in;height:1\.125in/);
+  assert.match(r.text, /<span class="lab-label-flag">RUSH<\/span>Cy Mockford/);
+  assert.match(r.text, /Crown \(CEREC\)/);
+  assert.match(r.text, /#3 · Shade A2/);
+  assert.match(r.text, /data-qr="\/m\/lab\/case\/703"/);
+  assert.match(r.text, /@page\{size:3\.5in 1\.125in;margin:0\}/);
+  assert.ok(r.text.indexOf('/static/qr.js') < r.text.indexOf('/static/lab.js'));
+  r = await call(mod.port, 'GET', '/case/703/label?size=z4x6');
+  assert.match(r.text, /width:6in;height:4in/);
+  assert.strictEqual((await call(mod.port, 'GET', '/case/999/label')).status, 404);
+  assert.match((await call(mod.port, 'GET', '/case/703')).text, /href="\/m\/lab\/case\/703\/label"/);
+  assert.strictEqual((await call(mod.port, 'GET', '/static/qr.js')).status, 200);
+});

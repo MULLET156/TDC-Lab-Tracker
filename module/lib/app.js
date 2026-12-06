@@ -116,7 +116,7 @@ function send(res, status, body, type = 'text/html; charset=utf-8') {
 const json = (res, status, obj) => send(res, status, JSON.stringify(obj), 'application/json; charset=utf-8');
 
 // CONTRACT §6 + DESIGN.md: the shared look from the Dashboard; module/public/lab.css is layout only.
-function page(who, title, inner) {
+function page(who, title, inner, head = '') {
   const b = esc(who.base);
   return `<!doctype html>
 <html lang="en"><head>
@@ -125,7 +125,7 @@ function page(who, title, inner) {
 <link rel="stylesheet" href="/shared/tdc.css">
 <link rel="stylesheet" href="${b}/static/lab.css">
 <script src="/shared/shell.js" defer></script>
-<script src="${b}/static/lab.js" defer></script>
+${head}<script src="${b}/static/lab.js" defer></script>
 </head>
 <body data-module="lab">
 <main class="tdc-main">
@@ -356,7 +356,7 @@ function casePage(who, c, today, flash, extra = {}) {
 <p class="tdc-help">You'll be asked to confirm. It's saved in Open Dental with today's date and time.</p>
 </form>` : `<div class="tdc-callout" data-status="ok" role="status"><span data-icon="check"></span><div><strong>Ready to deliver.</strong>Checked ${esc(when(c.checked, today))}.</div></div>${noteAppt(c, today) ? `<form class="lab-step" method="post" action="${b}/case/${c.labCaseNum}/note"><button class="tdc-btn" type="submit">Add the ready note to the seat appointment</button><p class="tdc-help">Adds "Lab case ready to deliver" to the appointment's note in Open Dental, once.</p></form>` : ''}`;
   return page(who, c.patient, `${flash ? `<div class="tdc-callout" data-status="${flash.status}" role="status"><span data-icon="${flash.status === 'ok' ? 'check' : 'alert'}"></span><div>${flash.html}</div></div>` : ''}
-<header class="tdc-pagehead"><h2><span data-icon="flask"></span>${esc(c.patient)}</h2>${late ? '<span class="tdc-badge-alert">Late</span>' : ''}<p class="tdc-help">${esc(c.lab || 'Lab case')}${c.doctor ? ' · ' + esc(c.doctor) : ''}</p></header>
+<header class="tdc-pagehead"><h2><span data-icon="flask"></span>${esc(c.patient)}</h2><a class="tdc-btn" href="${b}/case/${c.labCaseNum}/label"><span data-icon="grid"></span>Case label</a>${late ? '<span class="tdc-badge-alert">Late</span>' : ''}<p class="tdc-help">${esc(c.lab || 'Lab case')}${c.doctor ? ' · ' + esc(c.doctor) : ''}</p></header>
 <section class="tdc-card">
 ${stepsBar(c, today)}
 ${action}
@@ -379,6 +379,50 @@ ${extra.e ? detailsCard(who, c, extra.e, extra.settings, extra.inHouse) + checkl
 
 /** A seat appointment that can take the "ready to deliver" note: linked, Scheduled, not past. */
 const noteAppt = (c, today) => Boolean(c.aptNum && c.seat && c.seatStatus === 'Scheduled' && c.seat.slice(0, 10) >= today);
+
+// Case labels for the box or bin, as in the Hostinger app (same printers and sizes).
+const LABELS = [
+  { id: 'd30252', name: 'DYMO 30252 Address (1⅛″ × 3½″)', w: 3.5, h: 1.125, tip: 'your DYMO LabelWriter, paper size 30252 Address' },
+  { id: 'd30336', name: 'DYMO 30336 Small multipurpose (1″ × 2⅛″)', w: 2.125, h: 1, tip: 'your DYMO LabelWriter, paper size 30336 1 in x 2-1/8 in' },
+  { id: 'd30334', name: 'DYMO 30334 Medium multipurpose (1¼″ × 2¼″)', w: 2.25, h: 1.25, tip: 'your DYMO LabelWriter, paper size 30334 2-1/4 in x 1-1/4 in' },
+  { id: 'd30256', name: 'DYMO 30256 Shipping (2⁵⁄₁₆″ × 4″)', w: 4, h: 2.3125, tip: 'your DYMO LabelWriter, paper size 30256 Shipping' },
+  { id: 'b1201', name: 'Brother DK-1201 Address (29 × 90 mm)', w: 3.5, h: 1.14, tip: 'your Brother QL printer, paper size 29mm x 90mm' },
+  { id: 'z2x1', name: 'Zebra / Rollo 2″ × 1″', w: 2, h: 1, tip: 'your Zebra or Rollo printer, paper size 2 x 1 in' },
+  { id: 'z4x6', name: 'Zebra / Rollo 4″ × 6″ shipping', w: 6, h: 4, tip: 'your Zebra or Rollo printer, paper size 4 x 6 in, landscape' },
+];
+
+function labelHtml(b, c, e, settings, L, today) {
+  const t = X.typeOf(settings, e.type);
+  const f = e.fields || {};
+  const q = Math.min(L.h, L.w * 0.42) - 0.12;
+  const pt = Math.max(6, Math.min(L.h * 7.6, L.w * 3.4, (L.w - q - 0.3) * 6.2, 16));
+  const small = L.w < 2.5;
+  const det = [e.teeth.length ? X.teethLabel(e.teeth) : '', f.shade ? 'Shade ' + f.shade : '', small ? '' : f.material || ''].filter(Boolean).join(' · ');
+  const inHouse = X.isInHouse(c.lab, settings);
+  const when = [c.due ? `${inHouse ? 'Ready' : 'Back'} ${dayLabel(c.due, today)}` : '', c.seat && !small ? `Seat ${dayLabel(c.seat.slice(0, 10), today)}` : ''].filter(Boolean).join(' · ');
+  const flags = [e.rush ? 'RUSH' : '', e.remake ? 'REMAKE' : ''].filter(Boolean).map((x) => `<span class="lab-label-flag">${x}</span>`).join('');
+  return `<div class="lab-label" style="width:${L.w}in;height:${L.h}in">
+<div class="lab-label-text"><div class="lab-label-name" style="font-size:${(pt * 1.25).toFixed(1)}pt">${flags}${esc(c.patient)} <span style="font-weight:400;font-size:${pt.toFixed(1)}pt">Pt #${c.patNum}</span></div>
+<div style="font-size:${pt.toFixed(1)}pt">${esc(t ? t.name : 'Lab case')}</div>
+${det ? `<div style="font-size:${(pt * 0.9).toFixed(1)}pt">${esc(det)}</div>` : ''}
+${when ? `<div style="font-size:${(pt * 0.9).toFixed(1)}pt">${esc(when)}</div>` : ''}
+${L.h >= 1.1 ? `<div style="font-size:${(pt * 0.8).toFixed(1)}pt">${esc(c.lab || '')}${c.doctor ? ' · ' + esc(c.doctor) : ''}</div>` : ''}</div>
+<div class="lab-qr" style="width:${q.toFixed(2)}in;height:${q.toFixed(2)}in" data-qr="${b}/case/${c.labCaseNum}"></div></div>`;
+}
+
+function labelPage(who, c, e, settings, L, today) {
+  const b = esc(who.base);
+  // The label alone on the paper when printing; size from the chosen printer.
+  const head = `<script src="${b}/static/qr.js" defer></script>
+<style>@media print{@page{size:${L.w}in ${L.h}in;margin:0}body *{visibility:hidden!important}.lab-label,.lab-label *{visibility:visible!important}.lab-label{position:fixed;left:0;top:0;box-shadow:none!important;border:0!important;border-radius:0!important}}</style>`;
+  return page(who, 'Case label', `<header class="tdc-pagehead"><h2><span data-icon="grid"></span>Case label</h2><p class="tdc-help"><a href="${b}/case/${c.labCaseNum}">Back to the case</a></p></header>
+<section class="tdc-card">
+<form class="tdc-form lab-label-size" method="get" action="${b}/case/${c.labCaseNum}/label"><div class="tdc-field"><label for="lab-lsize">Label printer and size</label><select id="lab-lsize" name="size">${LABELS.map((l) => `<option value="${l.id}"${l === L ? ' selected' : ''}>${esc(l.name)}</option>`).join('')}</select></div><noscript><button class="tdc-btn" type="submit">Show</button></noscript></form>
+<div class="lab-label-preview">${labelHtml(b, c, e, settings, L, today)}</div>
+<p class="tdc-help">In the print window choose ${esc(L.tip)}, scale <strong>100%</strong> (or "Actual size"), margins <strong>None</strong>, and turn off headers and footers. Scanning the QR code with a phone camera opens this case.</p>
+<div class="tdc-btn-row"><button class="tdc-btn tdc-btn-primary lab-print" type="button">Print label</button></div>
+</section>`, head);
+}
 
 function confirmPage(who, c, s, today) {
   const b = esc(who.base);
@@ -571,7 +615,7 @@ function createApp({ secret, data, store, photos, log = (l) => console.log(l), n
 
     if (p === '/manifest.json' && req.method === 'GET') return json(res, 200, MANIFEST);
 
-    const m = /^\/static\/(lab\.js|lab\.css)$/.exec(p);
+    const m = /^\/static\/(lab\.js|lab\.css|qr\.js)$/.exec(p);
     if (m && req.method === 'GET') {
       res.writeHead(200, { 'Content-Type': m[1].endsWith('.css') ? 'text/css; charset=utf-8' : 'text/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=300' });
       return res.end(fs.readFileSync(path.join(pub, m[1])));
@@ -760,7 +804,7 @@ function createApp({ secret, data, store, photos, log = (l) => console.log(l), n
       return send(res, 404, page(who, 'Not found', '<div class="tdc-card"><h1>Not found</h1></div>'));
     }
 
-    const cm = /^\/case\/([1-9][0-9]{0,9})(?:\/(step|details|check|comm|note|photos)|\/photo\/([0-9a-f]{16})(\/delete)?)?$/.exec(p);
+    const cm = /^\/case\/([1-9][0-9]{0,9})(?:\/(step|details|check|comm|note|photos|label)|\/photo\/([0-9a-f]{16})(\/delete)?)?$/.exec(p);
     if (cm) {
       const num = Number(cm[1]);
       const action = cm[3] ? (cm[4] ? 'photodel' : 'photo') : cm[2] || '';
@@ -794,6 +838,12 @@ function createApp({ secret, data, store, photos, log = (l) => console.log(l), n
           if (!ph) return send(res, 404, 'Not found', 'text/plain');
           res.writeHead(200, { 'Content-Type': ph.type, 'Content-Length': ph.data.length, 'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff', 'Content-Disposition': 'inline' });
           return res.end(ph.data);
+        }
+        if (action === 'label' && req.method === 'GET') {
+          const c = await data.caseDetail(num);
+          if (!c) return notFound();
+          const L = LABELS.find((l) => l.id === url.searchParams.get('size')) || LABELS[0];
+          return send(res, 200, labelPage(who, c, extraFor(c).e, settings, L, today));
         }
         if (!action && req.method === 'GET') {
           const c = await data.caseDetail(num);
