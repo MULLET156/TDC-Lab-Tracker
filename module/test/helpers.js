@@ -28,6 +28,24 @@ function fakeRows(name) {
   ];
 }
 
+// The same invented cases as API records (labcases/{n}) plus their patients, labs, providers, appointments.
+function fakeApi() {
+  const cases = {};
+  for (const r of fakeRows('lab_cases_open')) {
+    cases[r.LabCaseNum] = { LabCaseNum: r.LabCaseNum, PatNum: r.PatNum, LaboratoryNum: r.Lab === 'In-house' ? 2 : 1, ProvNum: r.ProvNum, AptNum: r.AptNum, PlannedAptNum: 0, DateTimeCreated: r.DateTimeCreated, DateTimeSent: r.DateTimeSent, DateTimeDue: r.DateTimeDue, DateTimeRecd: r.DateTimeRecd, DateTimeChecked: Z, Instructions: r.LabCaseNum === 701 ? 'Zirconia crown #3, shade A2' : '' };
+  }
+  const patients = Object.fromEntries(fakeRows('lab_cases_open').map((r) => [r.PatNum, { PatNum: r.PatNum, LName: r.LName, FName: r.FName, Preferred: '', Birthdate: '1970-01-01' }]));
+  return {
+    cases,
+    patients,
+    labs: [{ LaboratoryNum: 1, Description: 'Smile Lab', Phone: '(555) 010-0000' }, { LaboratoryNum: 2, Description: 'In-house', Phone: '' }],
+    providers: [{ ProvNum: 1, Abbr: 'DOC1', FName: 'Pat', LName: 'Example', IsSecondary: 'false' }, { ProvNum: 2, Abbr: 'HYG1', FName: 'Hy', LName: 'Gienist', IsSecondary: 'true' }],
+    appointments: { 501: { AptNum: 501, PatNum: 9001, AptDateTime: '2026-11-17 09:00:00', AptStatus: 'Scheduled' }, 503: { AptNum: 503, PatNum: 9003, AptDateTime: '2026-11-18 10:00:00', AptStatus: 'Scheduled' } },
+    failPut: false,
+    ignorePut: false,
+  };
+}
+
 /** A pretend gateway. opendental: "demo" | "real" | "not-set" (CONTRACT §1). */
 function startFakeGateway({ opendental = 'demo' } = {}) {
   const calls = [];
@@ -39,6 +57,23 @@ function startFakeGateway({ opendental = 'demo' } = {}) {
       const send = (status, obj) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
       if (url.pathname === '/health') return send(200, { ok: true, version: '0.38.1', opendental: server.opendental });
       if (req.headers.authorization !== `Bearer ${KEY}`) return send(401, { error: { message: 'bad key' } });
+      const od = url.pathname.match(/^\/v1\/od(\/.*)$/);
+      if (od) {
+        const api = server.api;
+        calls.push({ method: req.method, path: od[1], body: body ? JSON.parse(body) : null });
+        let m2;
+        if (req.method === 'GET' && (m2 = od[1].match(/^\/labcases\/(\d+)$/))) return api.cases[m2[1]] ? send(200, api.cases[m2[1]]) : send(404, { error: { message: 'not found' } });
+        if (req.method === 'PUT' && (m2 = od[1].match(/^\/labcases\/(\d+)$/))) {
+          if (api.failPut) return send(500, { error: { message: 'Open Dental is busy' } });
+          if (!api.ignorePut) Object.assign(api.cases[m2[1]], JSON.parse(body));
+          return send(200, { ok: true });
+        }
+        if (req.method === 'GET' && (m2 = od[1].match(/^\/patients\/(\d+)$/))) return send(200, api.patients[m2[1]]);
+        if (req.method === 'GET' && (m2 = od[1].match(/^\/appointments\/(\d+)$/))) return send(200, api.appointments[m2[1]]);
+        if (req.method === 'GET' && od[1] === '/laboratories') return send(200, api.labs);
+        if (req.method === 'GET' && od[1] === '/providers') return send(200, api.providers);
+        return send(403, { error: { message: 'not allowed' } });
+      }
       const m = url.pathname.match(/^\/v1\/reports\/([a-z0-9_]+)$/);
       if (!m) return send(403, { error: { message: 'not allowed' } });
       const params = (body && JSON.parse(body).params) || {};
@@ -49,6 +84,7 @@ function startFakeGateway({ opendental = 'demo' } = {}) {
     });
   });
   server.opendental = opendental;
+  server.api = fakeApi();
   server.calls = calls;
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server)));
 }

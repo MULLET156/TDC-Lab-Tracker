@@ -6,11 +6,12 @@ The Lab Tracker as a **TDC Office module**: lab cases from Open Dental (through 
 - Node.js 20+ built-ins only. Open Dental only through the gateway, with this module's own key (`lab` preset).
 - Follows [CONTRACT.md](https://github.com/MULLET156/TDC-Office-Plan/blob/main/CONTRACT.md) and [DESIGN.md](https://github.com/MULLET156/TDC-Office-Plan/blob/main/DESIGN.md).
 
-## What it does so far (0.1.0)
+## What it does so far (0.2.0)
 
 - **Cases:** every open lab case in Open Dental (not checked yet), grouped as Late, Received not checked, At the lab, Not sent yet.
+- **Case page:** the case from Open Dental (lab and phone, doctor, dates, seat appointment, instructions) and its steps: **Sent → Received → Checked (ready to deliver)**. The next step is one button; it asks to confirm, saves in Open Dental with the office time, and reads the case back to make sure it took.
 - **Dashboard tiles:** Due back this week, Late, Received not checked.
-- Coming next: the case page, the tracker's own fields (case type and checklist, teeth, shade, material, notes, photos, links), Settings, the writes to Open Dental (sent, received, ready to deliver), and the import from the Hostinger app.
+- Coming next: the tracker's own fields (case type and checklist, teeth, shade, material, notes, photos, links), Settings, and the import from the Hostinger app.
 
 ## Try it on a Windows laptop with the demo Open Dental
 

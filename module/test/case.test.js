@@ -1,0 +1,113 @@
+'use strict';
+// The case page and the steps written to Open Dental (sent → received → checked):
+// confirm first, then the shared tool writes and reads back. Invented data only.
+const test = require('node:test');
+const assert = require('node:assert');
+const { startFakeGateway, startModule, call, close } = require('./helpers');
+const { nowIn } = require('../lib/app');
+
+let gw; let mod;
+test.beforeEach(async () => { gw = await startFakeGateway(); mod = await startModule({ gateway: gw }); });
+test.afterEach(async () => { await close(mod.app); await close(gw); });
+const puts = () => gw.calls.filter((c) => c.method === 'PUT');
+
+test('case page shows the case from Open Dental, the doctor by name, and the next step', async () => {
+  const r = await call(mod.port, 'GET', '/case/701');
+  assert.strictEqual(r.status, 200);
+  assert.match(r.text, /Bea Sampleton/);
+  assert.match(r.text, /Smile Lab · Dr\. Example/);
+  assert.match(r.text, /tel:5550100000/);
+  assert.match(r.text, /Zirconia crown #3, shade A2/);
+  assert.match(r.text, /Mark received from the lab/);
+  assert.match(r.text, /<span class="tdc-badge-alert">Late<\/span>/);
+  assert.match(r.text, /class="tdc-steps"/);
+  assert.doesNotMatch(r.text, /1970-01-01|Birthdate/); // nothing more about the patient than the name
+  assert.doesNotMatch(r.text, /<script>|<script [^s]|onclick=/); // no inline scripts (CONTRACT §6)
+});
+
+test('unknown and malformed cases', async () => {
+  assert.strictEqual((await call(mod.port, 'GET', '/case/999')).status, 404);
+  assert.strictEqual((await call(mod.port, 'GET', '/case/0')).status, 404);
+  assert.strictEqual((await call(mod.port, 'GET', '/case/abc')).status, 404);
+});
+
+test('a step asks to confirm first and changes nothing', async () => {
+  const r = await call(mod.port, 'POST', '/case/701/step', { form: { step: 'received' } });
+  assert.strictEqual(r.status, 200);
+  assert.match(r.text, /Mark received from the lab\?/);
+  assert.match(r.text, /name="confirm" value="yes"/);
+  assert.strictEqual(puts().length, 0);
+});
+
+test('confirmed: written to Open Dental in office time, read back, then back to the case', async () => {
+  const r = await call(mod.port, 'POST', '/case/701/step', { form: { step: 'received', confirm: 'yes' } });
+  assert.strictEqual(r.status, 303);
+  assert.strictEqual(r.headers.location, '/case/701?done=received');
+  assert.deepStrictEqual(puts().map((p) => [p.path, p.body]), [['/labcases/701', { DateTimeRecd: '2026-11-16 10:00:00' }]]);
+  // read back after the PUT
+  const after = gw.calls.slice(gw.calls.indexOf(puts()[0]) + 1);
+  assert.ok(after.some((c) => c.method === 'GET' && c.path === '/labcases/701'));
+  const page = await call(mod.port, 'GET', '/case/701?done=received');
+  assert.match(page.text, /Saved in Open Dental/);
+  assert.match(page.text, /Mark checked, ready to deliver/);
+  assert.ok(mod.logs.some((l) => /"event":"step_saved"/.test(l)));
+  assert.doesNotMatch(mod.logs.join('\n'), /Sampleton|Bea|Zirconia/);
+});
+
+test('steps keep their order: a step that is not next is refused and nothing is written', async () => {
+  const r = await call(mod.port, 'POST', '/case/704/step', { form: { step: 'received', confirm: 'yes' } });
+  assert.strictEqual(r.status, 409);
+  assert.match(r.text, /Not changed/);
+  const again = await call(mod.port, 'POST', '/case/703/step', { form: { step: 'sent', confirm: 'yes' } });
+  assert.strictEqual(again.status, 409);
+  assert.strictEqual(puts().length, 0);
+});
+
+test('when Open Dental does not apply the change, staff are told it was NOT saved', async () => {
+  gw.api.ignorePut = true;
+  const r = await call(mod.port, 'POST', '/case/702/step', { form: { step: 'received', confirm: 'yes' } });
+  assert.strictEqual(r.status, 502);
+  assert.match(r.text, /Not saved in Open Dental/);
+  assert.match(r.text, /Mark received from the lab/);
+  assert.ok(mod.logs.some((l) => /"event":"step_failed".*"code":"not_applied"/.test(l)));
+});
+
+test('a gateway error is shown, not hidden', async () => {
+  gw.api.failPut = true;
+  const r = await call(mod.port, 'POST', '/case/704/step', { form: { step: 'sent', confirm: 'yes' } });
+  assert.strictEqual(r.status, 502);
+  assert.match(r.text, /Not saved in Open Dental/);
+});
+
+test('checked: the case shows ready to deliver', async () => {
+  await call(mod.port, 'POST', '/case/703/step', { form: { step: 'checked', confirm: 'yes' } });
+  const page = await call(mod.port, 'GET', '/case/703');
+  assert.match(page.text, /Ready to deliver/);
+  assert.doesNotMatch(page.text, /<form class="lab-step"/);
+});
+
+test('unknown step, big bodies, and a role that may not see cases', async () => {
+  assert.strictEqual((await call(mod.port, 'POST', '/case/701/step', { form: { step: 'delete' } })).status, 400);
+  assert.strictEqual((await call(mod.port, 'POST', '/case/701/step', { form: { step: 'sent', pad: 'x'.repeat(5000) } })).status, 413);
+  assert.strictEqual((await call(mod.port, 'POST', '/case/701/step', { roles: 'system', form: { step: 'received', confirm: 'yes' } })).status, 403);
+  assert.strictEqual(puts().length, 0);
+});
+
+test('paused on a real Open Dental in demo-only mode: no reads, no writes', async () => {
+  gw.opendental = 'real';
+  await mod.data.recheck();
+  const r = await call(mod.port, 'POST', '/case/701/step', { form: { step: 'received', confirm: 'yes' } });
+  assert.match(r.text, /Paused/);
+  assert.strictEqual(gw.calls.filter((c) => c.method).length, 0);
+});
+
+test('nowIn gives office time', () => {
+  assert.strictEqual(nowIn('America/Los_Angeles', new Date('2026-07-01T19:05:00Z')), '2026-07-01 12:05');
+  assert.strictEqual(nowIn('America/New_York', new Date('2026-01-01T04:30:00Z')), '2025-12-31 23:30');
+});
+
+test('dates from another year show the year', () => {
+  const { dayLabel } = require('../lib/app');
+  assert.strictEqual(dayLabel('2025-12-22', '2026-12-05'), 'Dec 22, 2025');
+  assert.strictEqual(dayLabel('2026-03-03', '2026-12-05'), 'Mar 3');
+});

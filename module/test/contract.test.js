@@ -48,7 +48,7 @@ test('tiles count the right cases', async () => {
   const late = (await call(mod.port, 'GET', '/tiles/late')).json;
   assert.strictEqual(late.value, '1 case');
   assert.strictEqual(late.status, 'alert');
-  assert.match(late.items[0].text, /^Sampleton, B\. · Smile Lab · was due Nov 13$/);
+  assert.match(late.items[0].text, /^B\. Sampleton · Smile Lab · was due Nov 13$/);
   assert.strictEqual(late.items[0].href, '/case/701');
   const week = (await call(mod.port, 'GET', '/tiles/due-week')).json;
   assert.strictEqual(week.value, '1 case');
@@ -56,7 +56,7 @@ test('tiles count the right cases', async () => {
   const check = (await call(mod.port, 'GET', '/tiles/to-check')).json;
   assert.strictEqual(check.value, '1 case');
   assert.strictEqual(check.status, 'warn');
-  assert.match(check.items[0].text, /^Mockford, C\. · In-house · seat Wed$/);
+  assert.match(check.items[0].text, /^C\. Mockford · In-house · seat Wed$/);
 });
 
 test('the board lists open cases in groups, with the shared look and no inline scripts', async () => {
