@@ -7,6 +7,7 @@ const { tdcSignature } = require('../lib/tdc-verify');
 const { createApp } = require('../lib/app');
 const { createData } = require('../lib/data');
 const { createStore } = require('../lib/store');
+const { createPhotos } = require('../lib/photos');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -139,9 +140,10 @@ async function startModule({ gateway, gatewayUrl, demoOnly = true, gatewayKey = 
   const data = createData({ gatewayUrl: url, gatewayKey, demoOnly });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lab-test-'));
   const store = createStore({ dir, now: () => NOW.getTime() });
-  const app = createApp({ secret: SECRET, data, store, log: (o) => logs.push(o), now: () => NOW });
+  const photos = createPhotos({ dir });
+  const app = createApp({ secret: SECRET, data, store, photos, log: (o) => logs.push(o), now: () => NOW });
   await new Promise((r) => app.listen(0, '127.0.0.1', r));
-  return { app, data, store, dir, logs, port: app.address().port };
+  return { app, data, store, photos, dir, logs, port: app.address().port };
 }
 
 function call(port, method, pathAndQuery, { user = 'jtester', name = 'Jo Tester', roles = 'front', base = '/m/lab', sign = true, time = Date.now(), headers: extra = {}, form = null, file = null, secret = SECRET } = {}) {
@@ -150,7 +152,7 @@ function call(port, method, pathAndQuery, { user = 'jtester', name = 'Jo Tester'
   if (body) { headers['content-type'] = 'application/x-www-form-urlencoded'; headers['content-length'] = Buffer.byteLength(body); }
   if (file) {
     const bnd = 'testboundary' + Date.now();
-    body = Buffer.concat([Buffer.from(`--${bnd}\r\nContent-Disposition: form-data; name="${file.name}"; filename="${file.filename}"\r\nContent-Type: application/json\r\n\r\n`), Buffer.from(file.data), Buffer.from(`\r\n--${bnd}--\r\n`)]);
+    body = Buffer.concat([Buffer.from(`--${bnd}\r\nContent-Disposition: form-data; name="${file.name}"; filename="${file.filename}"\r\nContent-Type: ${file.type || 'application/json'}\r\n\r\n`), Buffer.isBuffer(file.data) ? file.data : Buffer.from(file.data), Buffer.from(`\r\n--${bnd}--\r\n`)]);
     headers['content-type'] = `multipart/form-data; boundary=${bnd}`; headers['content-length'] = body.length;
   }
   if (sign) {

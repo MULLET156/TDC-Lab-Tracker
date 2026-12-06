@@ -30,3 +30,7 @@
 .lab-type > form { margin: 8px 0; }
 .lab-fields { display: flex; flex-wrap: wrap; gap: 4px 16px; border: 0; padding: 0; margin: 0 0 12px; }
 .lab-inline-form { display: inline-block; margin-top: 8px; }
+.lab-photos { list-style: none; margin: 0 0 12px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.lab-photos img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 8px; }
+.lab-photos form { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 4px; }
+.lab-photo-big { max-width: 100%; max-height: 50vh; border-radius: 8px; }

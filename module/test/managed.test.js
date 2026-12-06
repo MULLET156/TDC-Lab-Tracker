@@ -10,6 +10,7 @@ const { createModuleSettings } = require('../lib/settings');
 const { createData } = require('../lib/data');
 const { createApp } = require('../lib/app');
 const { createStore } = require('../lib/store');
+const { createPhotos } = require('../lib/photos');
 const { SECRET, KEY, startFakeGateway, call, close } = require('./helpers');
 
 // Every temporary folder a test makes is removed when the file's tests finish.
@@ -45,7 +46,7 @@ test('module.env wins over .env, and changes are picked up', () => {
 test('switched off: friendly page and tile, no Open Dental calls; switching on works without a restart', async () => {
   const gateway = await startFakeGateway();
   const data = createData({ gatewayUrl: `http://127.0.0.1:${gateway.address().port}`, gatewayKey: '', demoOnly: true });
-  const app = createApp({ secret: () => SECRET, data, store: createStore({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'lab-m-')) }), log: () => {} });
+  const app = createApp({ secret: () => SECRET, data, store: createStore({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'lab-m-')) }), photos: createPhotos({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'lab-p-')) }), log: () => {} });
   await new Promise((r) => app.listen(0, '127.0.0.1', r));
   const port = app.address().port;
   try {
@@ -72,7 +73,7 @@ test('switched off: friendly page and tile, no Open Dental calls; switching on w
 test('no secret from the Dashboard yet: signed pages wait, /health answers', async () => {
   let secret = '';
   const data = createData({ gatewayUrl: 'http://127.0.0.1:9', gatewayKey: '', demoOnly: true });
-  const app = createApp({ secret: () => secret, data, store: createStore({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'lab-m-')) }), log: () => {} });
+  const app = createApp({ secret: () => secret, data, store: createStore({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'lab-m-')) }), photos: createPhotos({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'lab-p-')) }), log: () => {} });
   await new Promise((r) => app.listen(0, '127.0.0.1', r));
   const port = app.address().port;
   try {
