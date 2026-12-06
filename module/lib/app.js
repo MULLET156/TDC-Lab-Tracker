@@ -330,6 +330,16 @@ ${e.comms.length ? `<ul class="lab-comms">${e.comms.slice().reverse().map((m) =>
 <div class="tdc-btn-row"><button class="tdc-btn" type="submit">Add</button></div></form></section>`;
 }
 
+function photosCard(who, c, list, tz) {
+  const b = esc(who.base);
+  return `<section class="tdc-card"><h3>Photos <span class="tdc-gcount">${list.length}</span></h3>
+${list.length ? `<ul class="lab-photos">${list.map((ph, i) => `<li><a href="${b}/case/${c.labCaseNum}/photo/${ph.id}" target="_blank" rel="noopener"><img src="${b}/case/${c.labCaseNum}/photo/${ph.id}" alt="Photo ${i + 1}" loading="lazy"></a>
+<form method="post" action="${b}/case/${c.labCaseNum}/photo/${ph.id}/delete"><small class="tdc-help">${esc(fmtStamp(ph.at, tz))}</small> <button class="tdc-btn" type="submit">Delete</button></form></li>`).join('')}</ul>` : '<p class="tdc-help">Shade photos, the prep, the case when it comes back. They stay on the office server.</p>'}
+<form class="tdc-form" method="post" action="${b}/case/${c.labCaseNum}/photos" enctype="multipart/form-data">
+<div class="tdc-field"><label for="lab-photo">Add a photo (JPEG, PNG or WebP, up to 12 MB)</label><input id="lab-photo" type="file" name="photo" accept="image/jpeg,image/png,image/webp" required></div>
+<div class="tdc-btn-row"><button class="tdc-btn" type="submit">Add photo</button></div></form></section>`;
+}
+
 function historyCard(e, tz) {
   if (!e.log || !e.log.length) return '';
   return `<section class="tdc-card"><h3>History</h3><ul class="lab-history">${e.log.slice(-20).reverse().map((h) => `<li><small class="tdc-help">${esc(fmtStamp(h.at, tz))} · ${esc(h.by || '')}</small> ${esc(h.what)}</li>`).join('')}</ul></section>`;
@@ -364,7 +374,7 @@ ${row('Checked', esc(when(c.checked, today)))}
 </dl>
 ${c.instructions ? `<h4>Instructions</h4><p class="lab-instructions">${esc(c.instructions)}</p>` : ''}
 </section>
-${extra.e ? detailsCard(who, c, extra.e, extra.settings, extra.inHouse) + checklistCard(who, c, extra.e, extra.tz, extra.inHouse) + commsCard(who, c, extra.e, extra.tz) + historyCard(extra.e, extra.tz) : ''}`);
+${extra.e ? detailsCard(who, c, extra.e, extra.settings, extra.inHouse) + checklistCard(who, c, extra.e, extra.tz, extra.inHouse) + commsCard(who, c, extra.e, extra.tz) + photosCard(who, c, extra.photos || [], extra.tz) + historyCard(extra.e, extra.tz) : ''}`);
 }
 
 /** A seat appointment that can take the "ready to deliver" note: linked, Scheduled, not past. */
@@ -541,8 +551,9 @@ function readForm(req, max = 4096) {
   });
 }
 
-function createApp({ secret, data, store, log = (l) => console.log(l), now = () => new Date() }) {
+function createApp({ secret, data, store, photos, log = (l) => console.log(l), now = () => new Date() }) {
   if (!store) throw new Error('createApp needs a store (lib/store.js).');
+  if (!photos) throw new Error('createApp needs photos (lib/photos.js).');
   let job = null; // the import being checked (Settings → Import), in memory only
   const lastSaved = new Map(); // user → the last Settings message, shown once after the redirect
   const secretOf = typeof secret === 'function' ? secret : () => secret;
@@ -719,16 +730,17 @@ function createApp({ secret, data, store, log = (l) => console.log(l), now = () 
       return send(res, 404, page(who, 'Not found', '<div class="tdc-card"><h1>Not found</h1></div>'));
     }
 
-    const cm = /^\/case\/([1-9][0-9]{0,9})(?:\/(step|details|check|comm|note))?$/.exec(p);
+    const cm = /^\/case\/([1-9][0-9]{0,9})(?:\/(step|details|check|comm|note|photos)|\/photo\/([0-9a-f]{16})(\/delete)?)?$/.exec(p);
     if (cm) {
       const num = Number(cm[1]);
-      const action = cm[2] || '';
+      const action = cm[3] ? (cm[4] ? 'photodel' : 'photo') : cm[2] || '';
+      const photoId = cm[3] || '';
       const tz = officeFromHeaders(req).tz || process.env.OFFICE_TZ || 'America/Los_Angeles';
       const notFound = () => send(res, 404, page(who, 'Not found', `<div class="tdc-card"><h1>Case not found</h1><p>Open Dental has no lab case with that number.</p><p><a href="${esc(who.base)}/">All cases</a></p></div>`));
       const settings = store.settings();
       const extraFor = (c) => {
         const inHouse = X.isInHouse(c.lab, settings);
-        return { e: X.view(store.getCase(c.labCaseNum), settings, inHouse), settings, inHouse, tz };
+        return { e: X.view(store.getCase(c.labCaseNum), settings, inHouse), settings, inHouse, tz, photos: photos.list(c.labCaseNum) };
       };
       const show = (status, c, flash) => send(res, status, casePage(who, c, today, flash, extraFor(c)));
       const back = (what) => { res.writeHead(303, { Location: `/case/${num}?saved=${what}`, 'Cache-Control': 'no-store' }); return res.end(); };
@@ -746,18 +758,52 @@ function createApp({ secret, data, store, log = (l) => console.log(l), now = () 
         }
       };
       try {
+        if (action === 'photo' && req.method === 'GET') {
+          // Photos are only kept for cases Open Dental has; the request is signed like every other.
+          const ph = photos.get(num, photoId);
+          if (!ph) return send(res, 404, 'Not found', 'text/plain');
+          res.writeHead(200, { 'Content-Type': ph.type, 'Content-Length': ph.data.length, 'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff', 'Content-Disposition': 'inline' });
+          return res.end(ph.data);
+        }
         if (!action && req.method === 'GET') {
           const c = await data.caseDetail(num);
           if (!c) return notFound();
           const done = STEPS.find((x) => x.step === url.searchParams.get('done'));
-          const saved = { details: 'Details saved.', check: 'Checklist saved.', comm: 'Message added.', new: 'Case made in Open Dental.' }[url.searchParams.get('saved')];
+          const saved = { details: 'Details saved.', check: 'Checklist saved.', comm: 'Message added.', new: 'Case made in Open Dental.', photo: 'Photo added.', photodel: 'Photo deleted.' }[url.searchParams.get('saved')];
           const nr = url.searchParams.get('note');
           const noteMsg = { added: ' The seat appointment\'s note now says it\'s ready to deliver.', there: ' The seat appointment\'s note already said it was ready.', failed: '' }[nr] ?? '';
           if (nr === 'failed') return show(200, c, { status: 'warn', html: `<strong>${done ? 'Saved in Open Dental, but the appointment note was not added.' : 'The appointment note was not added.'}</strong>${done ? esc(done.done) + ' ' : ''}Try "Add the ready note" below, or add it in Open Dental.` });
           if (!done && (nr === 'added' || nr === 'there')) return show(200, c, { status: 'ok', html: `<strong>Saved in Open Dental.</strong>${esc(noteMsg.trim())}` });
           return show(200, c, done ? { status: 'ok', html: `<strong>Saved in Open Dental.</strong>${esc(done.done + noteMsg)}` } : saved ? { status: 'ok', html: `<strong>${saved}</strong>` } : null);
         }
-        if (action && req.method === 'POST') {
+        if (action === 'photos' && req.method === 'POST') {
+          let up;
+          try { up = await readMultipart(req, 13 * 1024 * 1024); } catch (e) { if (e && e.code === 'too_big') return send(res, 413, page(who, 'Too big', `<div class="tdc-card"><h1>That photo is too big</h1><p>The limit is 12 MB. <a href="${esc(who.base)}/case/${num}">Back to the case</a></p></div>`)); throw e; }
+          const c = await data.caseDetail(num);
+          if (!c) return notFound();
+          try { photos.add(num, up.files.photo && up.files.photo.data); } catch (e) {
+            if (e && e.code === 'bad_input') return show(400, c, { status: 'warn', html: `<strong>Not added.</strong>${esc(e.message)}` });
+            throw e;
+          }
+          store.updateCase(num, (cur) => ({ ...cur, log: [...(cur.log || []), { at: now().getTime(), by: who.name || who.user, what: 'Added a photo' }].slice(-200) }));
+          log(JSON.stringify({ time: new Date().toISOString(), event: 'photo_added', case: num }));
+          return back('photo');
+        }
+        if (action === 'photodel' && req.method === 'POST') {
+          const form = await readForm(req);
+          const c = await data.caseDetail(num);
+          if (!c) return notFound();
+          if (!photos.get(num, photoId)) return back('photodel');
+          if (form.get('confirm') !== 'yes') {
+            return send(res, 200, page(who, 'Confirm', `<section class="tdc-card tdc-dialog lab-confirm" role="alertdialog" aria-labelledby="lab-confirm-title"><h2 id="lab-confirm-title" class="tdc-dtitle">Delete this photo?</h2><p><img class="lab-photo-big" src="${esc(who.base)}/case/${num}/photo/${photoId}" alt="The photo to delete"></p><p>It can't be brought back.</p>
+<form method="post" action="${esc(who.base)}/case/${num}/photo/${photoId}/delete"><input type="hidden" name="confirm" value="yes"><div class="tdc-btn-row"><button class="tdc-btn tdc-btn-primary" type="submit">Yes, delete it</button> <a class="tdc-btn" href="${esc(who.base)}/case/${num}">Cancel</a></div></form></section>`));
+          }
+          photos.remove(num, photoId);
+          store.updateCase(num, (cur) => ({ ...cur, log: [...(cur.log || []), { at: now().getTime(), by: who.name || who.user, what: 'Deleted a photo' }].slice(-200) }));
+          log(JSON.stringify({ time: new Date().toISOString(), event: 'photo_deleted', case: num }));
+          return back('photodel');
+        }
+        if (action && action !== 'photo' && req.method === 'POST') {
           const form = await readForm(req, action === 'details' || action === 'comm' ? 16384 : 4096);
           const c = await data.caseDetail(num);
           if (!c) return notFound();

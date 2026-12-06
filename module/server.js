@@ -14,6 +14,7 @@ const { loadEnv } = require('./lib/env');
 const { createApp, VERSION } = require('./lib/app');
 const { createData } = require('./lib/data');
 const { createStore } = require('./lib/store');
+const { createPhotos } = require('./lib/photos');
 const { createModuleSettings } = require('./lib/settings');
 const { demoOnlyFrom } = require('./lib/demo');
 
@@ -54,8 +55,10 @@ try {
   data = createData({ gatewayUrl: env.GATEWAY_URL || 'http://127.0.0.1:8787', gatewayKey: settings.gatewayKey(), demoOnly, log });
   // Managed by the Dashboard: the secret may arrive (or change) later, so don't refuse to start.
   // The tracker's own fields (case type, checklist, notes…): data/ here, /config/data on TrueNAS.
-  const store = createStore({ dir: env.DATA_DIR || path.join(env.TDC_CONFIG || __dirname, 'data') });
-  app = createApp({ secret: managed ? settings.secret : settings.secret(), data, store, log });
+  const dataDir = env.DATA_DIR || path.join(env.TDC_CONFIG || __dirname, 'data');
+  const store = createStore({ dir: dataDir });
+  const photos = createPhotos({ dir: dataDir });
+  app = createApp({ secret: managed ? settings.secret : settings.secret(), data, store, photos, log });
 } catch (err) {
   console.error(`Cannot start: ${err.message}\nCheck .env: MODULE_SECRET comes from Dashboard → Settings → Modules; GATEWAY_URL and GATEWAY_KEY from the gateway.`);
   process.exit(1);
