@@ -6,13 +6,14 @@ The Lab Tracker as a **TDC Office module**: lab cases from Open Dental (through 
 - Node.js 20+ built-ins only. Open Dental only through the gateway, with this module's own key (`lab` preset).
 - Follows [CONTRACT.md](https://github.com/MULLET156/TDC-Office-Plan/blob/main/CONTRACT.md) and [DESIGN.md](https://github.com/MULLET156/TDC-Office-Plan/blob/main/DESIGN.md).
 
-## What it does so far (0.3.0)
+## What it does so far (0.4.0)
 
 - **Cases:** every open lab case in Open Dental (not checked yet), grouped as Late, Received not checked, At the lab, Not sent yet.
 - **Case page:** the case from Open Dental (lab and phone, doctor, dates, seat appointment, instructions) and its steps: **Sent → Received → Checked (ready to deliver)**. The next step is one button; it asks to confirm, saves in Open Dental with the office time, and reads the case back to make sure it took.
 - **Dashboard tiles:** Due back this week, Late, Received not checked.
 - **The tracker's own fields** on each case, kept in the module (not Open Dental): case type, teeth, shade, material and the type's other details, rush, remake, lab case #, tracking #, notes, lab messages and history. In-house cases get their case type's steps as a checklist (who checked each step and when); outside labs get the steps Open Dental doesn't keep. The board shows the case type, rush, teeth and checklist progress.
-- Coming next: Settings (case types, steps, materials), new cases, photos, search and Group by, and the import from the Hostinger app.
+- **Settings → Import from the Hostinger app** (owners and admins): choose the Hostinger app's *Full backup (.json)*. Each tracker case is matched to its Open Dental lab case (same patient number, then the lab and the dates). You see the matches, the open cases with no match and what stays behind **before** anything is saved; then **Import** copies the tracker's own fields and the office's case types, steps and lists. Names, chart numbers, birth dates and lab website logins are not copied. Delete the backup file from your computer afterwards: it has patient names and the labs' website passwords.
+- Coming next: editing case types, steps and materials in Settings, new cases, photos, search and Group by.
 
 ## Try it on a Windows laptop with the demo Open Dental
 

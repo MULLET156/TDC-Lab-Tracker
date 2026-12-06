@@ -3,15 +3,19 @@
 //   GET /health        no signature
 //   everything else    signed by the Dashboard (lib/tdc-verify.js), roles checked here
 const http = require('node:http');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { verifyTdcRequest, hasRole, officeFromHeaders } = require('./tdc-verify');
 const X = require('./extras');
+const IMP = require('./importer');
+const { readMultipart } = require('./multipart');
 const { FIELDS, GROUPS, SHADES } = require('./library');
 
 const VERSION = require('../package.json').version;
 const ALL_ROLES = ['owner', 'admin', 'doctor', 'hygienist', 'assistant', 'front'];
 const STAFF_ROLES = ALL_ROLES;
+const ADMIN_ROLES = ['owner', 'admin'];
 
 // CONTRACT §4. Paths are module-relative.
 const MANIFEST = {
@@ -122,7 +126,7 @@ function page(who, title, inner) {
 <body data-module="lab">
 <main class="tdc-main">
 <nav class="tdc-actions" aria-label="Page actions">
-<a class="tdc-hbtn" data-kind="list" data-icon="list" href="${b}/" aria-current="page">All cases</a>
+<a class="tdc-hbtn" data-kind="list" data-icon="list" href="${b}/">All cases</a>${hasRole(who, ADMIN_ROLES) ? `<a class="tdc-hbtn" data-icon="settings" href="${b}/settings">Settings</a>` : ''}
 </nav>
 ${inner}
 </main>
@@ -299,6 +303,57 @@ function confirmPage(who, c, s, today) {
 </form></section>`);
 }
 
+// ---------- Settings → Import from the Hostinger app (owner and admin) ----------
+
+function settingsPage(who, store, job) {
+  const b = esc(who.base);
+  const st = store.settings();
+  const n = Object.keys(store.allCases()).length;
+  return page(who, 'Settings', `<header class="tdc-pagehead"><h2><span data-icon="settings"></span>Settings</h2></header>
+<section class="tdc-card"><h3>Import from the Hostinger app</h3>
+<p>Brings the Hostinger Lab Tracker's own fields (case type, teeth, details, checklist, notes, lab messages and history) into this module, matched to Open Dental's lab cases. Names and other patient details aren't copied: they come from Open Dental. Lab website logins aren't copied.</p>
+<dl class="tdc-details"><div><dt>Cases with tracker fields here</dt><dd>${n}</dd></div><div><dt>Case types</dt><dd>${st.types ? `${st.types.length} (imported)` : 'The standard list'}</dd></div>${st.importedAt ? `<div><dt>Last import</dt><dd>${esc(new Date(st.importedAt).toISOString().slice(0, 10))}</dd></div>` : ''}</dl>
+${job && job.state !== 'done' ? `<p><a class="tdc-btn tdc-btn-primary" href="${b}/settings/import">See the import in progress</a></p>` : `<ol class="lab-steps-list"><li>In the Hostinger Lab Tracker: <strong>Setup → Backup, import &amp; export → Full backup (.json)</strong>.</li><li>Choose that file here. You'll see what matches before anything is saved.</li></ol>
+<form class="tdc-form" method="post" action="${b}/settings/import" enctype="multipart/form-data">
+<div class="tdc-field"><label for="lab-backup">Backup file (.json)</label><input id="lab-backup" type="file" name="backup" accept=".json,application/json" required></div>
+<div class="tdc-btn-row"><button class="tdc-btn tdc-btn-primary" type="submit">Check the file</button></div></form>`}
+</section>`);
+}
+
+function importPage(who, job, today) {
+  const b = esc(who.base);
+  if (!job) return page(who, 'Import', `<div class="tdc-card"><h1>No import in progress</h1><p><a href="${b}/settings">Settings</a></p></div>`);
+  if (job.state === 'planning') {
+    return page(who, 'Import', `<section class="tdc-card" data-tdc-pending="import"><h3>Matching cases to Open Dental…</h3><p>${job.done} of ${job.total || '…'} patients checked. This page updates by itself.</p><div class="tdc-meter" style="--value:${job.total ? Math.round((job.done / job.total) * 100) : 0}%"></div></section>`);
+  }
+  if (job.state === 'failed') {
+    return page(who, 'Import', `<div class="tdc-callout" data-status="alert" role="alert"><span data-icon="alert"></span><div><strong>The import stopped.</strong>${esc(job.error)}</div></div><p><a class="tdc-btn" href="${b}/settings">Back to Settings</a></p>`);
+  }
+  const p = job.plan;
+  if (job.state === 'done') {
+    return page(who, 'Import', `<div class="tdc-callout" data-status="ok" role="status"><span data-icon="check"></span><div><strong>Imported ${job.result.saved} cases.</strong>${job.result.skipped ? `${job.result.skipped} already had tracker fields here and were kept as they were. ` : ''}${p.settings.types ? 'The case types, steps and lists came along too.' : ''}</div></div>
+${p.needsMatch.length ? `<p>${p.needsMatch.length} open cases had no match in Open Dental and weren't imported (listed on the previous page).</p>` : ''}
+<p><a class="tdc-btn tdc-btn-primary" href="${b}/">See the cases</a> <a class="tdc-btn" href="${b}/settings">Settings</a></p>`);
+  }
+  const already = p.matched.filter((m) => m.already).length;
+  const row = (x) => `<div class="tdc-row" data-status="warn"><div class="tdc-row-main"><p class="tdc-row-title">${esc(IMP.shortPatient(x.tc.patient))}</p><div class="tdc-row-chips"><span class="tdc-chip">${esc(x.why)}</span>${x.tc.due ? `<span class="tdc-chip">Due ${esc(dayLabel(String(x.tc.due).slice(0, 10), today))}</span>` : ''}</div></div></div>`;
+  return page(who, 'Import', `<header class="tdc-pagehead"><h2><span data-icon="database"></span>Check the import</h2><p class="tdc-help">From ${esc(job.filename)}. Nothing is saved until you click Import.</p></header>
+<section class="tdc-card"><dl class="tdc-details">
+<div><dt>Cases in the file</dt><dd>${p.total}</dd></div>
+<div><dt>Matched to an Open Dental lab case</dt><dd><strong>${p.matched.length}</strong>${already ? ` (${already} already have tracker fields here)` : ''}</dd></div>
+<div><dt>Open cases with no match</dt><dd>${p.needsMatch.length}</dd></div>
+<div><dt>Delivered or cancelled with no match</dt><dd>${p.leftBehind} (stay on Hostinger)</dd></div>
+<div><dt>Case types and lists</dt><dd>${p.settings.types ? `${p.settings.types.length} case types, with their steps and lists` : 'None in the file (the standard list stays)'}</dd></div>
+</dl>
+<form method="post" action="${b}/settings/import/apply" class="tdc-form">
+<input type="hidden" name="job" value="${esc(job.id)}">
+${already ? '<label class="lab-inline"><input type="checkbox" name="replace"> Replace the tracker fields already here with the ones in the file</label>' : ''}
+<div class="tdc-btn-row"><button class="tdc-btn tdc-btn-primary" type="submit">Import ${p.matched.length} cases</button></div></form>
+<form method="post" action="${b}/settings/import/cancel"><input type="hidden" name="job" value="${esc(job.id)}"><button class="tdc-btn" type="submit">Start over</button></form>
+</section>
+${p.needsMatch.length ? `<h3 class="tdc-gh" data-status="warn"><span>Open cases with no match</span><span class="tdc-gcount">${p.needsMatch.length}</span></h3><p class="tdc-help">Check these in Open Dental: add the lab case there if it's missing, then run the import again.</p><section class="tdc-list">${p.needsMatch.slice(0, 300).map(row).join('')}</section>` : ''}`);
+}
+
 /** A small urlencoded form body (no files). */
 function readForm(req, max = 4096) {
   return new Promise((resolve, reject) => {
@@ -311,6 +366,7 @@ function readForm(req, max = 4096) {
 
 function createApp({ secret, data, store, log = (l) => console.log(l), now = () => new Date() }) {
   if (!store) throw new Error('createApp needs a store (lib/store.js).');
+  let job = null; // the import being checked (Settings → Import), in memory only
   const secretOf = typeof secret === 'function' ? secret : () => secret;
   if (typeof secret !== 'function' && (!secret || secret.length < 64)) throw new Error('MODULE_SECRET must be at least 64 hex characters (32 random bytes).');
   const pub = path.join(__dirname, '..', 'public');
@@ -343,6 +399,54 @@ function createApp({ secret, data, store, log = (l) => console.log(l), now = () 
     if (p === '/' && req.method === 'GET') {
       try { return send(res, 200, boardPage(who, await data.openCases(), today, store)); }
       catch (e) { if (e && (e.code === 'off' || e.code === 'paused')) return send(res, 200, pausedPage(who, e)); throw e; }
+    }
+
+    if (p === '/settings' || p.startsWith('/settings/')) {
+      if (!hasRole(who, ADMIN_ROLES)) return send(res, 403, page(who, 'Not allowed', '<div class="tdc-card"><h1>Not allowed</h1><p>Only owners and admins can change the Lab Tracker\'s settings.</p></div>'));
+      if (job && Date.now() - job.startedAt > 60 * 60 * 1000) job = null; // the file is kept in memory for an hour at most
+      if (p === '/settings' && req.method === 'GET') return send(res, 200, settingsPage(who, store, job));
+      if (p === '/settings/import' && req.method === 'GET') return send(res, 200, importPage(who, job, today));
+      if (p === '/settings/import' && req.method === 'POST') {
+        let up;
+        try { up = await readMultipart(req, 24 * 1024 * 1024); } catch (e) { if (e && e.code === 'too_big') return send(res, 413, page(who, 'Too big', '<div class="tdc-card"><h1>That file is too big</h1><p>The limit is 24 MB.</p></div>')); throw e; }
+        if (job && job.state === 'planning') { res.writeHead(303, { Location: '/settings/import' }); return res.end(); }
+        const f = up.files.backup;
+        let backup;
+        try { backup = IMP.parseBackup(f ? f.data : ''); } catch (e) {
+          if (e && e.code === 'bad_input') return send(res, 400, page(who, 'Import', `<div class="tdc-callout" data-status="warn" role="alert"><span data-icon="alert"></span><div><strong>Not imported.</strong>${esc(e.message)}</div></div><p><a class="tdc-btn" href="${esc(who.base)}/settings">Back to Settings</a></p>`));
+          throw e;
+        }
+        job = { id: crypto.randomBytes(12).toString('hex'), state: 'planning', done: 0, total: 0, startedAt: Date.now(), filename: String((f && f.filename) || 'backup.json').slice(0, 120) };
+        const mine = job;
+        log(JSON.stringify({ time: new Date().toISOString(), event: 'import_started', cases: backup.cases.length }));
+        IMP.planImport(backup, data, { has: (n) => Boolean(store.getCase(n)), progress: (d, t) => { mine.done = d; mine.total = t; } })
+          .then((plan) => { mine.plan = plan; mine.state = 'ready'; log(JSON.stringify({ time: new Date().toISOString(), event: 'import_planned', matched: plan.matched.length, unmatched: plan.needsMatch.length })); })
+          .catch((e) => { mine.state = 'failed'; mine.error = e && (e.code === 'off' || e.code === 'paused') ? 'Open Dental is not available right now. Try again in a few minutes.' : 'Open Dental could not be read. Try again in a few minutes.'; log(JSON.stringify({ time: new Date().toISOString(), event: 'import_failed', code: (e && e.code) || 'error' })); });
+        res.writeHead(303, { Location: '/settings/import' });
+        return res.end();
+      }
+      if ((p === '/settings/import/apply' || p === '/settings/import/cancel') && req.method === 'POST') {
+        const form = await readForm(req);
+        if (!job || form.get('job') !== job.id) { res.writeHead(303, { Location: '/settings' }); return res.end(); }
+        if (p.endsWith('/cancel')) { job = null; res.writeHead(303, { Location: '/settings' }); return res.end(); }
+        if (job.state !== 'ready') { res.writeHead(303, { Location: '/settings/import' }); return res.end(); }
+        const replace = form.get('replace') === 'on';
+        const at = now().getTime(); const by = who.name || who.user;
+        let saved = 0; let skipped = 0;
+        for (const m of job.plan.matched) {
+          if (m.already && !replace) { skipped++; continue; }
+          store.updateCase(m.labCaseNum, () => IMP.extrasFrom(m.tc, { by, at }));
+          saved++;
+        }
+        const imported = job.plan.settings;
+        store.setSettings((cur) => ({ ...cur, ...imported, importedAt: at }));
+        job.state = 'done'; job.result = { saved, skipped };
+        job.plan.matched = []; // drop the file's contents from memory
+        log(JSON.stringify({ time: new Date().toISOString(), event: 'import_saved', saved, skipped }));
+        res.writeHead(303, { Location: '/settings/import' });
+        return res.end();
+      }
+      return send(res, 404, page(who, 'Not found', '<div class="tdc-card"><h1>Not found</h1></div>'));
     }
 
     const cm = /^\/case\/([1-9][0-9]{0,9})(?:\/(step|details|check|comm))?$/.exec(p);
