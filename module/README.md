@@ -6,7 +6,7 @@ The Lab Tracker as a **TDC Office module**: lab cases from Open Dental (through 
 - Node.js 20+ built-ins only. Open Dental only through the gateway, with this module's own key (`lab` preset).
 - Follows [CONTRACT.md](https://github.com/MULLET156/TDC-Office-Plan/blob/main/CONTRACT.md) and [DESIGN.md](https://github.com/MULLET156/TDC-Office-Plan/blob/main/DESIGN.md).
 
-## What it does so far (0.13.0)
+## What it does so far (0.14.0)
 
 - **Status tiles** as in the Hostinger app: Active · Sent out · Overdue (with the 911 count) · Ready to deliver · On hold. Tapping one filters the list; on phones they are the bottom tab bar.
 - **Cases:** every lab case in Open Dental that isn't delivered, grouped as Late, Received not checked, Ready to deliver, At the lab, Not sent yet. A checked case stays under Ready to deliver until its seat appointment is complete (up to 30 days). 911 marks a case whose seat appointment is within a week and that isn't back. **Search as you type** (patient, case type, teeth, notes, lab case #), a lab filter, and **Group by** Status · Case type · Lab (remembered on the device).
@@ -19,7 +19,7 @@ The Lab Tracker as a **TDC Office module**: lab cases from Open Dental (through 
 - **Photos** on each case: add (JPEG, PNG or WebP, up to 12 MB, 30 per case), view, delete (asks first). They're kept in `data/photos/` on the office server, never on Hostinger.
 - **Photos from the Hostinger app:** after the cases, Settings → Photos from the Hostinger app takes the Hostinger app's *Photos for the new Lab Tracker (.json)* files (about 20 MB each) and puts each photo on its imported case. Importing a file twice adds nothing.
 - **Case label** for the box or bin, as in the Hostinger app: the same label printers and sizes (DYMO, Brother, Zebra / Rollo, remembered on the device), with a QR code that opens the case. `public/qr.js` is the Dashboard's QR maker, for the browser.
-- Coming next: the lab slip.
+- **Lab slip (PDF)** on every case, the same slip as the Hostinger app (US Letter, built with built-ins): patient and Pt #, case type, teeth, lab, details, dates, doctor, lab case #, tracking #, rush, remake, instructions, notes and the steps. The office name at the top is set in Settings. No birth date.
 
 ## Try it on a Windows laptop with the demo Open Dental
 

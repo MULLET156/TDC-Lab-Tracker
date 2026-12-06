@@ -11,6 +11,7 @@ const X = require('./extras');
 const IMP = require('./importer');
 const { readMultipart } = require('./multipart');
 const SET = require('./settings-edit');
+const { slipPDF } = require('./slip');
 const { FIELDS, GROUPS, SHADES } = require('./library');
 
 const VERSION = require('../package.json').version;
@@ -356,7 +357,7 @@ function casePage(who, c, today, flash, extra = {}) {
 <p class="tdc-help">You'll be asked to confirm. It's saved in Open Dental with today's date and time.</p>
 </form>` : `<div class="tdc-callout" data-status="ok" role="status"><span data-icon="check"></span><div><strong>Ready to deliver.</strong>Checked ${esc(when(c.checked, today))}.</div></div>${noteAppt(c, today) ? `<form class="lab-step" method="post" action="${b}/case/${c.labCaseNum}/note"><button class="tdc-btn" type="submit">Add the ready note to the seat appointment</button><p class="tdc-help">Adds "Lab case ready to deliver" to the appointment's note in Open Dental, once.</p></form>` : ''}`;
   return page(who, c.patient, `${flash ? `<div class="tdc-callout" data-status="${flash.status}" role="status"><span data-icon="${flash.status === 'ok' ? 'check' : 'alert'}"></span><div>${flash.html}</div></div>` : ''}
-<header class="tdc-pagehead"><h2><span data-icon="flask"></span>${esc(c.patient)}</h2><a class="tdc-btn" href="${b}/case/${c.labCaseNum}/label"><span data-icon="grid"></span>Case label</a>${late ? '<span class="tdc-badge-alert">Late</span>' : ''}<p class="tdc-help">${esc(c.lab || 'Lab case')}${c.doctor ? ' · ' + esc(c.doctor) : ''}</p></header>
+<header class="tdc-pagehead"><h2><span data-icon="flask"></span>${esc(c.patient)}</h2><a class="tdc-btn" href="${b}/case/${c.labCaseNum}/label"><span data-icon="grid"></span>Case label</a><a class="tdc-btn" href="${b}/case/${c.labCaseNum}/slip" target="_blank" rel="noopener"><span data-icon="list"></span>Lab slip (PDF)</a>${late ? '<span class="tdc-badge-alert">Late</span>' : ''}<p class="tdc-help">${esc(c.lab || 'Lab case')}${c.doctor ? ' · ' + esc(c.doctor) : ''}</p></header>
 <section class="tdc-card">
 ${stepsBar(c, today)}
 ${action}
@@ -528,6 +529,10 @@ ${reset('types', Array.isArray(st.types))}</section>
 <section class="tdc-card"><form class="tdc-form" method="post" action="${b}/settings/save"><input type="hidden" name="what" value="shades">
 <div class="tdc-field"><label>Shades, one per line<textarea name="shades" rows="5" maxlength="2000">${esc(cur.shades.join('\n'))}</textarea></label></div>
 <div class="tdc-btn-row"><button class="tdc-btn tdc-btn-primary" type="submit">Save</button></div></form>${reset('shades', Array.isArray(st.shades))}</section>
+<h3 class="tdc-gh"><span>Lab slip</span></h3>
+<section class="tdc-card"><form class="tdc-form" method="post" action="${b}/settings/save"><input type="hidden" name="what" value="office">
+<div class="tdc-field"><label>Office name at the top of lab slips<input name="officeName" value="${esc(st.officeName || '')}" maxlength="80" autocomplete="organization" placeholder="e.g. Toledo Dental Care"></label></div>
+<div class="tdc-btn-row"><button class="tdc-btn tdc-btn-primary" type="submit">Save</button></div></form></section>
 <h3 class="tdc-gh"><span>Default doctor</span></h3>
 <section class="tdc-card"><form class="tdc-form" method="post" action="${b}/settings/save"><input type="hidden" name="what" value="doctor">
 <div class="tdc-field"><label>Picked first on New case<select name="doctor"><option value="">None</option>${doctors.map((d) => `<option value="${d.provNum}"${d.provNum === cur.defaultDoctor ? ' selected' : ''}>${esc(d.name)}</option>`).join('')}</select></label></div>
@@ -804,7 +809,7 @@ function createApp({ secret, data, store, photos, log = (l) => console.log(l), n
       return send(res, 404, page(who, 'Not found', '<div class="tdc-card"><h1>Not found</h1></div>'));
     }
 
-    const cm = /^\/case\/([1-9][0-9]{0,9})(?:\/(step|details|check|comm|note|photos|label)|\/photo\/([0-9a-f]{16})(\/delete)?)?$/.exec(p);
+    const cm = /^\/case\/([1-9][0-9]{0,9})(?:\/(step|details|check|comm|note|photos|label|slip)|\/photo\/([0-9a-f]{16})(\/delete)?)?$/.exec(p);
     if (cm) {
       const num = Number(cm[1]);
       const action = cm[3] ? (cm[4] ? 'photodel' : 'photo') : cm[2] || '';
@@ -838,6 +843,26 @@ function createApp({ secret, data, store, photos, log = (l) => console.log(l), n
           if (!ph) return send(res, 404, 'Not found', 'text/plain');
           res.writeHead(200, { 'Content-Type': ph.type, 'Content-Length': ph.data.length, 'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff', 'Content-Disposition': 'inline' });
           return res.end(ph.data);
+        }
+        if (action === 'slip' && req.method === 'GET') {
+          const c = await data.caseDetail(num);
+          if (!c) return notFound();
+          const e = extraFor(c).e;
+          const t = X.typeOf(settings, e.type);
+          const f = e.fields || {};
+          const inHouse = X.isInHouse(c.lab, settings);
+          const fmt = (d) => (d ? new Date(`${d.slice(0, 10)}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }) + (d.length > 10 ? ', ' + timeLabel(d) : '') : '');
+          const rows = [
+            ['Patient', `${c.patient}, Pt #${c.patNum}`], ['Case type', t ? t.name : ''], ['Teeth', X.teethLabel(e.teeth)], ['Made by', c.lab + (c.labPhone ? ', ' + c.labPhone : '')],
+            ...((t && t.fields) || Object.keys(f)).filter((k) => FIELDS[k] && f[k]).map((k) => [FIELDS[k].label, f[k]]),
+            [inHouse ? 'Ready by' : 'Due back', fmt(c.due)], ['Delivery appointment', fmt(c.seat)], ['Doctor', c.doctor], ["Lab's case #", e.labNo], ['Tracking #', e.tracking],
+            ['Rush', e.rush ? 'YES' : ''], ['Remake', e.remake ? 'Yes' + (e.remakeReason ? ` (${e.remakeReason})` : '') : ''], ['Instructions', c.instructions], ['Notes', e.notes],
+          ];
+          const steps = e.steps.map((x) => ({ l: x.l, done: x.done, by: x.by, when: x.at ? fmtStamp(x.at, tz) : '' }));
+          const pdf = slipPDF({ title: `${settings.officeName ? settings.officeName + ' - ' : ''}Lab slip`, printed: fmtStamp(now().getTime(), tz), rows, steps });
+          log(JSON.stringify({ time: new Date().toISOString(), event: 'slip', case: num }));
+          res.writeHead(200, { 'Content-Type': 'application/pdf', 'Content-Length': pdf.length, 'Content-Disposition': `inline; filename="Lab slip ${num} ${today}.pdf"`, 'Cache-Control': 'no-store' });
+          return res.end(pdf);
         }
         if (action === 'label' && req.method === 'GET') {
           const c = await data.caseDetail(num);

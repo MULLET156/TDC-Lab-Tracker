@@ -84,6 +84,10 @@ function applySettings(st, what, form, { doctors = [] } = {}) {
     next.defaultDoctor = n || undefined;
     return { settings: next, message: n ? 'Saved the default doctor.' : 'No default doctor.' };
   }
+  if (what === 'office') {
+    next.officeName = clean(form.get('officeName'), 80) || undefined;
+    return { settings: next, message: 'Saved the office name for lab slips.' };
+  }
   if (what === 'reset') {
     const part = form.get('part');
     if (part === 'types') delete next.types;
