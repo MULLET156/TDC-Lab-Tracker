@@ -1,7 +1,7 @@
 'use strict';
 // The tracker's own fields on a case (lib/store.js), checked and changed here. Same
 // shape as the Hostinger app's cases, so the import carries them over as they are:
-//   type, teeth[], fields{}, steps[{ l, done, by, at }], notes, rush, remake, remakeReason,
+//   type, teeth[], fields{}, steps[{ l, done, by, at }], notes, rush, hold, remake, remakeReason,
 //   labNo, tracking, comms[{ at, by, text }], log[{ at, by, what }]
 
 const { FIELDS, DEFAULT_TYPES, DEFAULT_OUT, DEF_MAT } = require('./library');
@@ -87,6 +87,7 @@ function applyDetails(extras, form, { settings, inHouse, by, at }) {
   set('fields', fields, 'details');
 
   set('rush', form.get('rush') === 'on' || undefined, 'rush');
+  set('hold', form.get('hold') === 'on' || undefined, 'on hold');
   const remake = form.get('remake') === 'on';
   set('remake', remake || undefined, 'remake');
   set('remakeReason', remake ? clean(form.get('remakeReason'), 200) || undefined : undefined, 'remake reason');

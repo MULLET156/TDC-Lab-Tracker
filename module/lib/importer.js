@@ -143,6 +143,7 @@ function extrasFrom(tc, { by, at }) {
   if (!Array.isArray(e.steps)) delete e.steps;
   else e.steps = e.steps.filter((s) => s && typeof s.l === 'string').map((s) => (s.done ? { l: s.l, done: true, by: String(s.by || ''), at: Number(s.at) || 0 } : { l: s.l, done: false }));
   if (e.fields && typeof e.fields !== 'object') delete e.fields;
+  if (tc.state === 'hold') e.hold = true;
   e.log = [...(Array.isArray(e.log) ? e.log : []), { at, by, what: 'Imported from the Hostinger app' }].slice(-200);
   return e;
 }

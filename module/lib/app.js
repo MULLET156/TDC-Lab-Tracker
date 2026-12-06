@@ -141,39 +141,76 @@ function pausedPage(who, err) {
   return page(who, 'Lab Tracker', `<div class="tdc-callout" data-status="${off ? 'info' : 'warn'}" role="status"><span data-icon="alert"></span><div><strong>${off ? 'The Lab Tracker is switched off in the Dashboard.' : 'Paused'}</strong>${off ? 'An owner can switch it on in Dashboard → Settings → Modules.' : esc((err && err.message) || 'Open Dental is not available right now.')}</div></div>`);
 }
 
-function rowChips(c, extras, settings) {
-  const e = X.view(extras, settings, X.isInHouse(c.lab, settings));
+function rowChips(c, e, settings, today) {
   const t = X.typeOf(settings, e.type);
-  const done = e.steps.filter((s) => s.done).length;
   return [
-    e.rush ? '<span class="tdc-chip tdc-chip-911">Rush</span>' : '',
-    `<span class="tdc-chip">${esc(t ? t.name : c.lab || 'Lab')}</span>`,
-    t ? `<span class="tdc-chip">${esc(c.lab || 'Lab')}</span>` : '',
+    `<span class="tdc-chip">${esc(t ? t.name : 'No case type')}</span>`,
     e.teeth.length ? `<span class="tdc-chip">${esc(X.teethLabel(e.teeth))}</span>` : '',
-    e.steps.length ? `<span class="tdc-meter" style="--value:${Math.round((done / e.steps.length) * 100)}%" title="${done} of ${e.steps.length} steps"></span>` : '',
+    `<span class="tdc-chip">${esc(c.lab || 'Lab')}</span>`,
+    e.rush ? '<span class="tdc-chip" data-status="warn">Rush</span>' : '',
+    e.remake ? '<span class="tdc-chip" data-status="warn">Remake</span>' : '',
+    e.hold ? '<span class="tdc-chip" data-status="warn">On hold</span>' : '',
+    seatRisk(c, today) ? '<span class="tdc-chip tdc-chip-911">911</span>' : '',
   ].join('');
 }
 
+/** "Next: Mill · Last: Scan (JT)" under the chips, like the Hostinger app. */
+function rowNext(c, e) {
+  const nx = e.steps.find((s) => !s.done);
+  const last = e.steps.filter((s) => s.done && s.at).sort((a, b) => b.at - a.at)[0];
+  const step = nextStep(c);
+  const head = nx ? `Next: <strong>${esc(nx.l)}</strong>` : c.checked ? 'Ready to deliver' : step ? `Next: <strong>${esc(step.name)}</strong> in Open Dental` : '';
+  const tail = last ? ` · Last: ${esc(last.l)}${last.by ? ` (${esc(initials(last.by))})` : ''}` : '';
+  return head || tail ? `<p class="tdc-row-sub">${head}${tail}</p>` : '';
+}
+const initials = (name) => (/^[A-Z]{1,3}$/.test(name) ? name : String(name).split(/\s+/).filter(Boolean).map((w) => w[0].toUpperCase()).join('').slice(0, 3));
+
+/** Due and seat dates, then the checklist meter with "2/6 steps" (no meter without steps). */
+function rowSide(c, e, today, late) {
+  const done = e.steps.filter((s) => s.done).length;
+  return `<div class="tdc-row-side">${c.due ? `<div${late ? ' class="tdc-urgent"' : ''}>${late ? 'Late · ' : c.sent && !c.received ? 'Back ' : 'Due '}${esc(dayLabel(c.due, today))}</div>` : '<div>No due date</div>'}${c.seat ? `<div>Seat ${esc(dayLabel(c.seat.slice(0, 10), today))}</div>` : ''}${e.steps.length ? `<div><span class="tdc-meter" style="--value:${Math.round((done / e.steps.length) * 100)}%"></span></div><div>${done}/${e.steps.length} steps</div>` : ''}</div>`;
+}
+
 const GROUP_BY = [['status', 'Status'], ['type', 'Case type'], ['lab', 'Lab']];
+// The status tiles, as in the Hostinger app (DESIGN.md §5). They filter the list.
+const TILES = [
+  { id: 'active', label: 'Active', short: 'Active', icon: 'flask', status: 'accent' },
+  { id: 'out', label: 'Sent out', short: 'Sent', icon: 'box', status: 'info' },
+  { id: 'overdue', label: 'Overdue', short: 'Overdue', icon: 'alert', status: 'alert' },
+  { id: 'ready', label: 'Ready to deliver', short: 'Ready', icon: 'check', status: 'ok' },
+  { id: 'hold', label: 'On hold', short: 'On hold', icon: 'pause', status: 'warn' },
+];
 
 function boardPage(who, all, today, store, query = {}) {
   const b = esc(who.base);
   const settings = store.settings();
   const groupBy = GROUP_BY.some(([k]) => k === query.group) ? query.group : 'status';
+  const tile = TILES.find((t) => t.id === query.t) || TILES[0];
   const q = String(query.q || '').trim().toLowerCase().slice(0, 80);
   const labFilter = String(query.lab || '');
   const labs = [...new Set(all.map((c) => c.lab || 'Lab'))].sort();
   const extrasOf = new Map(all.map((c) => [c.labCaseNum, X.view(store.getCase(c.labCaseNum), settings, X.isInHouse(c.lab, settings))]));
-  const typeName = (c) => { const t = X.typeOf(settings, extrasOf.get(c.labCaseNum).type); return t ? t.name : ''; };
-  let cases = [...all].sort((a, c) => String(a.due || '9999').localeCompare(String(c.due || '9999')) || a.lastName.localeCompare(c.lastName));
-  if (labFilter) cases = cases.filter((c) => (c.lab || 'Lab') === labFilter);
-  if (q) {
-    cases = cases.filter((c) => {
-      const e = extrasOf.get(c.labCaseNum);
-      return [c.patient, c.lastName, c.lab, typeName(c), X.teethLabel(e.teeth), e.labNo, e.tracking, e.notes, ...Object.values(e.fields || {})].join(' ').toLowerCase().includes(q);
-    });
-  }
+  const ex = (c) => extrasOf.get(c.labCaseNum);
+  const typeName = (c) => { const t = X.typeOf(settings, ex(c).type); return t ? t.name : ''; };
   const late = (c) => !c.received && c.due && c.due < today;
+  const inTile = {
+    active: () => true,
+    out: (c) => c.sent && !c.received,
+    overdue: (c) => late(c) || seatRisk(c, today),
+    ready: (c) => Boolean(c.checked),
+    hold: (c) => Boolean(ex(c).hold),
+  };
+  const tileHtml = TILES.map((t) => {
+    const list = all.filter(inTile[t.id]);
+    const n911 = t.id === 'overdue' ? list.filter((c) => seatRisk(c, today)).length : 0;
+    // Zero overdue is a normal day: show it green, not red (DESIGN.md §5 tile colours).
+    const status = t.id === 'overdue' && !list.length ? 'ok' : t.id === 'hold' && !list.length ? 'new' : t.status;
+    return `<button class="tdc-stat" type="submit" name="t" value="${t.id}" data-status="${status}" aria-pressed="${t === tile}" aria-label="${esc(t.label)}: ${list.length}${n911 ? `, ${n911} of them 911` : ''}"><span class="tdc-stat-count">${list.length}</span><span data-icon="${t.icon}"></span><span class="tdc-stat-label" data-short="${esc(t.short)}">${esc(t.label)}</span>${n911 ? `<span class="tdc-stat-badge">${n911} 911</span>` : ''}</button>`;
+  }).join('');
+  const haystack = (c) => { const e = ex(c); return [c.patient, c.lastName, c.lab, typeName(c), X.teethLabel(e.teeth), e.labNo, e.tracking, e.notes, ...Object.values(e.fields || {})].join(' ').toLowerCase(); };
+  let cases = all.filter(inTile[tile.id]).sort((a, c) => String(a.due || '9999').localeCompare(String(c.due || '9999')) || a.lastName.localeCompare(c.lastName));
+  if (labFilter) cases = cases.filter((c) => (c.lab || 'Lab') === labFilter);
+  if (q) cases = cases.filter((c) => haystack(c).includes(q));
   const statusOf = (c) => (c.checked ? 'ok' : c.received ? 'warn' : late(c) ? 'alert' : c.sent ? 'info' : 'new');
   let groups;
   if (groupBy === 'status') {
@@ -189,20 +226,22 @@ function boardPage(who, all, today, store, query = {}) {
     const names = [...new Set(cases.map(key))].sort((a, c) => (a === 'No case type') - (c === 'No case type') || a.localeCompare(c));
     groups = names.map((name) => ({ name, status: '', list: cases.filter((c) => key(c) === name) }));
   }
-  const row = (c) => `<a class="tdc-row" data-status="${statusOf(c)}" href="${b}/case/${c.labCaseNum}">
+  const row = (c) => `<a class="tdc-row" data-status="${statusOf(c)}" data-find="${esc(haystack(c))}" href="${b}/case/${c.labCaseNum}">
 <div class="tdc-row-main"><p class="tdc-row-title">${esc(c.patient)}</p>
-<div class="tdc-row-chips">${rowChips(c, store.getCase(c.labCaseNum), settings)}${seatRisk(c, today) ? '<span class="tdc-chip tdc-chip-911">911</span>' : ''}</div></div>
-<div class="tdc-row-side">${c.due ? `<div${late(c) ? ' class="tdc-urgent"' : ''}>Due ${esc(dayLabel(c.due, today))}</div>` : ''}${c.seat ? `<div>Seat ${esc(dayLabel(c.seat.slice(0, 10), today))}</div>` : ''}</div></a>`;
+<div class="tdc-row-chips">${rowChips(c, ex(c), settings, today)}</div>${rowNext(c, ex(c))}</div>
+${rowSide(c, ex(c), today, late(c))}</a>`;
   const body = groups.filter((g) => g.list.length).map((g) => `<h3 class="tdc-gh"${g.status ? ` data-status="${g.status}"` : ''}><span>${esc(g.name)}</span><span class="tdc-gcount">${g.list.length}</span></h3><section class="tdc-list" aria-label="${esc(g.name)}">${g.list.map(row).join('')}</section>`).join('');
-  return page(who, 'Cases', `<header class="tdc-pagehead"><h2><span data-icon="list"></span>Open cases</h2><span class="tdc-count">${all.filter((c) => !c.checked).length} open</span><p class="tdc-help">Lab cases in Open Dental that aren't delivered yet. Checked cases stay under Ready to deliver until their seat appointment is done.</p></header>
-<form class="tdc-find" method="get" action="${b}/" role="search">
-<input type="search" name="q" value="${esc(query.q || '')}" placeholder="Search patient, case type, teeth, notes…" aria-label="Search cases" maxlength="80">
+  const title = tile.id === 'active' ? 'Open cases' : tile.label;
+  const hidden = (names) => names.map(([k, v]) => (v ? `<input type="hidden" name="${k}" value="${esc(v)}">` : '')).join('');
+  return page(who, 'Cases', `<form class="tdc-stats" method="get" action="${b}/" aria-label="Case status">${hidden([['group', groupBy === 'status' ? '' : groupBy]])}${tileHtml}</form>
+<header class="tdc-pagehead"><h2><span data-icon="list"></span>${esc(title)}</h2><span class="tdc-count">${cases.length} ${cases.length === 1 ? 'case' : 'cases'}</span><p class="tdc-help">Lab cases from Open Dental that aren't delivered yet. A checked case stays under Ready to deliver until its seat appointment is done. 911: the seat appointment is within a week and the case isn't back.</p></header>
+<form class="tdc-find lab-find" method="get" action="${b}/" role="search">${hidden([['t', tile.id === 'active' ? '' : tile.id], ['group', groupBy === 'status' ? '' : groupBy]])}
+<input type="search" name="q" value="${esc(query.q || '')}" placeholder="Search patient, case type, teeth, notes…" aria-label="Search cases" maxlength="80" autocomplete="off">
 <select name="lab" aria-label="Lab"><option value="">All labs</option>${labs.map((l) => `<option${l === labFilter ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>
-<input type="hidden" name="group" value="${groupBy}">
-<button class="tdc-btn" type="submit">Find</button>${q || labFilter ? ` <a class="tdc-btn" href="${b}/?group=${groupBy}">Clear search</a>` : ''}
+${q || labFilter ? `<a class="tdc-btn" href="${b}/${tile.id === 'active' ? '' : `?t=${tile.id}`}">Clear search</a>` : ''}
 </form>
-<form class="tdc-groupby" method="get" action="${b}/">${query.q ? `<input type="hidden" name="q" value="${esc(query.q)}">` : ''}${labFilter ? `<input type="hidden" name="lab" value="${esc(labFilter)}">` : ''}<span class="tdc-seg-label">Group by</span><div class="tdc-seg" role="group" aria-label="Group by">${GROUP_BY.map(([k, label]) => `<button type="submit" name="group" value="${k}" aria-pressed="${k === groupBy}">${label}</button>`).join('')}</div></form>
-${cases.length ? body : all.length ? '<div class="tdc-empty"><p>No cases match</p>Try fewer letters, or Clear search.</div>' : '<div class="tdc-empty"><p>No open lab cases</p>Lab cases you add in Open Dental show up here.</div>'}`);
+<div class="tdc-groupby"><form class="lab-groupby" method="get" action="${b}/">${hidden([['t', tile.id === 'active' ? '' : tile.id], ['q', query.q || ''], ['lab', labFilter]])}<span class="tdc-seg-label">Group by</span><div class="tdc-seg" role="group" aria-label="Group by">${GROUP_BY.map(([k, label]) => `<button type="submit" name="group" value="${k}" aria-pressed="${k === groupBy}">${label}</button>`).join('')}</div></form><a class="tdc-btn lab-new-phone" href="${b}/new"><span data-icon="plus"></span>New case</a></div>
+<div class="lab-results">${cases.length ? body : ''}<div class="tdc-empty lab-nomatch"${cases.length ? ' hidden' : ''}>${all.length ? '<p>No cases match</p>Try fewer letters, another tile, or Clear search.' : '<p>No open lab cases</p>Lab cases you add in Open Dental show up here.'}</div></div>`);
 }
 
 const STEPS = [
@@ -257,6 +296,7 @@ ${fieldHtml}
 <div class="tdc-field"><label for="lab-track">Tracking #</label><input id="lab-track" name="tracking" value="${esc(e.tracking || '')}" maxlength="80" autocomplete="off"></div>
 </div>
 <div class="lab-checks"><label class="tdc-check"><input type="checkbox" name="rush"${e.rush ? ' checked' : ''}> Rush</label>
+<label class="tdc-check"><input type="checkbox" name="hold"${e.hold ? ' checked' : ''}> On hold</label>
 <label class="tdc-check"><input type="checkbox" name="remake"${e.remake ? ' checked' : ''}> Remake</label>
 <div class="tdc-field"><label for="lab-remake">Remake reason</label><input id="lab-remake" name="remakeReason" value="${esc(e.remakeReason || '')}" maxlength="200" autocomplete="off"></div></div>
 <div class="tdc-field"><label for="lab-notes">Notes</label><textarea id="lab-notes" name="notes" rows="3" maxlength="4000">${esc(e.notes || '')}</textarea></div>

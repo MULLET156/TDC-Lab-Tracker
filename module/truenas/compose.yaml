@@ -1,9 +1,9 @@
 # Lab Tracker module on its own (while it's being built). In the office it comes with the
-# one-file install (tdc-office.yaml, MULLET156/TDC-Office-Installer) as tdc-lab.
+# one-file install (tdc-office.yaml, MULLET156/TDC-Office-Installer) as `lab`.
 # Fill in <pool> (twice). Keys come from the Dashboard (Settings -> Modules) through
 # /config/shared/module.env.
 services:
-  tdc-lab:
+  lab:
     image: ghcr.io/mullet156/tdc-lab-tracker:latest
     restart: unless-stopped
     network_mode: host

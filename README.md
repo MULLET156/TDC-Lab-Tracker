@@ -1,5 +1,7 @@
 # TDC Lab Tracker
 
+> **Becoming a TDC Office module (phase 6, started 2026-12-05).** The new Lab Tracker is built in [`module/`](module/README.md): Node.js, cases straight from Open Dental through the gateway, one login with the Dental Dashboard. Staff keep using this Hostinger app until the module is ready and the data has moved; the Hostinger site blocks the `module/` folder (`.htaccess`).
+
 Lab case tracking for Toledo Dental Care: in-house and outside-lab cases, step checklists, due dates, labs and materials. Staff sign in with one office password; cases, labs and settings are stored in a MySQL database on Hostinger.
 
 No patient data, passwords or database logins belong in this repository. They live only in the Hostinger database and in `config.php` on the server.
@@ -42,7 +44,7 @@ Other tables, none with patient information:
 | `tdc_sync_seen` | Signatures of Open Dental sync requests, kept 10 minutes | Each request is accepted once |
 | `tdc_tile_hits` | Times of tile requests, kept 1 minute | Rate limit |
 
-**Patient information is kept to the minimum.** No phone, address, insurance or email is stored. Date of birth is no longer entered and isn't imported; older cases may still have one from before (shown only on that case and its lab slip). This app runs on Hostinger, which has no BAA, so **no new patient fields are added**. It stays a standalone app on Hostinger for now; becoming a TDC Office module is phase 6 in TDC-Office-Plan PLAN.md, and then its cases come from Open Dental through the gateway.
+**Patient information is kept to the minimum.** No phone, address, insurance or email is stored. Date of birth is no longer entered and isn't imported; older cases may still have one from before (shown only on that case and its lab slip). This app runs on Hostinger, which has no BAA, so **no new patient fields are added**. It stays live on Hostinger until the switch to the module in `module/` (phase 6), whose cases come from Open Dental through the gateway.
 
 ## Set up on Hostinger
 
