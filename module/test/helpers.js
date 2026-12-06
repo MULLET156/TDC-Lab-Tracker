@@ -102,6 +102,15 @@ function startFakeGateway({ opendental = 'demo' } = {}) {
         if (req.method === 'GET' && od[1] === '/providers') return send(200, api.providers);
         return send(403, { error: { message: 'not allowed' } });
       }
+      if (url.pathname === '/v1/actions/lab_ready_note') {
+        const b = JSON.parse(body || '{}');
+        calls.push({ action: 'lab_ready_note', body: b });
+        if (server.noteFails) return send(403, { error: { code: 'forbidden', message: 'That appointment is not Scheduled.' } });
+        const c = server.api.cases[b.LabCaseNum];
+        const added = !server.notesDone.has(b.LabCaseNum);
+        server.notesDone.add(b.LabCaseNum);
+        return send(200, { action: 'lab_ready_note', note: { PatNum: b.PatNum, AptNum: b.AptNum, LabCaseNum: b.LabCaseNum, AptDateTime: '2026-11-18 10:00:00', text: 'Lab case ready to deliver (In-house)', added, checked: c && c.DateTimeChecked } });
+      }
       if (url.pathname === '/v1/actions/lab_sync_keys') {
         const keys = (JSON.parse(body || '{}').keys) || [];
         calls.push({ action: 'lab_sync_keys', count: keys.length });
@@ -119,6 +128,7 @@ function startFakeGateway({ opendental = 'demo' } = {}) {
   });
   server.opendental = opendental;
   server.api = fakeApi();
+  server.notesDone = new Set();
   server.calls = calls;
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server)));
 }
