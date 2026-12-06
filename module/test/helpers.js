@@ -75,6 +75,7 @@ function startFakeGateway({ opendental = 'demo' } = {}) {
         if (req.method === 'GET' && (m2 = od[1].match(/^\/patients\/(\d+)$/))) return send(200, api.patients[m2[1]]);
         if (req.method === 'GET' && (m2 = od[1].match(/^\/appointments\/(\d+)$/))) return send(200, api.appointments[m2[1]]);
         if (req.method === 'GET' && od[1] === '/laboratories') return send(200, api.labs);
+        if (req.method === 'GET' && od[1] === '/labcases') return send(200, Object.values(api.cases).filter((c) => String(c.PatNum) === url.searchParams.get('PatNum')));
         if (req.method === 'GET' && od[1] === '/providers') return send(200, api.providers);
         return send(403, { error: { message: 'not allowed' } });
       }
@@ -104,10 +105,15 @@ async function startModule({ gateway, gatewayUrl, demoOnly = true, gatewayKey = 
   return { app, data, store, dir, logs, port: app.address().port };
 }
 
-function call(port, method, pathAndQuery, { user = 'jtester', name = 'Jo Tester', roles = 'front', base = '/m/lab', sign = true, time = Date.now(), headers: extra = {}, form = null, secret = SECRET } = {}) {
+function call(port, method, pathAndQuery, { user = 'jtester', name = 'Jo Tester', roles = 'front', base = '/m/lab', sign = true, time = Date.now(), headers: extra = {}, form = null, file = null, secret = SECRET } = {}) {
   const headers = { 'x-tdc-office': 'tz=America/Los_Angeles', ...extra };
-  const body = form ? new URLSearchParams(form).toString() : null;
+  let body = form ? new URLSearchParams(form).toString() : null;
   if (body) { headers['content-type'] = 'application/x-www-form-urlencoded'; headers['content-length'] = Buffer.byteLength(body); }
+  if (file) {
+    const bnd = 'testboundary' + Date.now();
+    body = Buffer.concat([Buffer.from(`--${bnd}\r\nContent-Disposition: form-data; name="${file.name}"; filename="${file.filename}"\r\nContent-Type: application/json\r\n\r\n`), Buffer.from(file.data), Buffer.from(`\r\n--${bnd}--\r\n`)]);
+    headers['content-type'] = `multipart/form-data; boundary=${bnd}`; headers['content-length'] = body.length;
+  }
   if (sign) {
     headers['x-tdc-user'] = user; headers['x-tdc-name'] = name; headers['x-tdc-roles'] = roles; headers['x-tdc-base'] = base;
     headers['x-tdc-time'] = String(time);

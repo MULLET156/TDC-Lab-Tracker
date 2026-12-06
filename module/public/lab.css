@@ -13,3 +13,4 @@
 .lab-check { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; text-align: left; }
 .lab-comms li, .lab-history li { padding: 6px 0; border-top: 1px solid var(--tdc-line); }
 .lab-comms p { margin: 2px 0 0; white-space: pre-wrap; }
+.lab-inline { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }

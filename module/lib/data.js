@@ -226,7 +226,18 @@ function createData({ gatewayUrl, gatewayKey, demoOnly, client, now = () => Date
     return result;
   }
 
-  return { checkNow, recheck, ready, setGatewayKey, isOff, openCases, caseDetail, setStep, guard: () => ({ ...guard }) };
+  /** Every lab case of one patient (the import's matching). */
+  async function labCasesFor(patNum) {
+    const o = await live();
+    return (await o.getAll('/labcases', { PatNum: Number(patNum) })).rows.filter((r) => r && r.LabCaseNum);
+  }
+  /** Open Dental's labs (LaboratoryNum, Description, Phone). */
+  async function labs() {
+    await live();
+    return cachedGet('/laboratories');
+  }
+
+  return { checkNow, recheck, ready, setGatewayKey, isOff, openCases, caseDetail, setStep, labCasesFor, labs, guard: () => ({ ...guard }) };
 }
 
 module.exports = { createData, caseFromRow, shortName, odDay, odDateTime, doctorName };
