@@ -6,14 +6,15 @@ The Lab Tracker as a **TDC Office module**: lab cases from Open Dental (through 
 - Node.js 20+ built-ins only. Open Dental only through the gateway, with this module's own key (`lab` preset).
 - Follows [CONTRACT.md](https://github.com/MULLET156/TDC-Office-Plan/blob/main/CONTRACT.md) and [DESIGN.md](https://github.com/MULLET156/TDC-Office-Plan/blob/main/DESIGN.md).
 
-## What it does so far (0.5.0)
+## What it does so far (0.6.0)
 
 - **Cases:** every lab case in Open Dental that isn't delivered, grouped as Late, Received not checked, Ready to deliver, At the lab, Not sent yet. A checked case stays under Ready to deliver until its seat appointment is complete (up to 30 days). 911 marks a case whose seat appointment is within a week and that isn't back.
 - **Case page:** the case from Open Dental (lab and phone, doctor, dates, seat appointment, instructions) and its steps: **Sent → Received → Checked (ready to deliver)**. The next step is one button; it asks to confirm, saves in Open Dental with the office time, and reads the case back to make sure it took.
 - **Dashboard tiles:** Due back this week, Late, Received not checked.
+- **New case:** find the patient, choose who makes it (in-house first) and the doctor, the due date, the seat appointment (one of the patient's scheduled ones) and the lab instructions, plus the case type, teeth and Rush. After a confirm step the case is made **in Open Dental** (so it shows there and on the Daysheet) and read back; the tracker's fields are saved here.
 - **The tracker's own fields** on each case, kept in the module (not Open Dental): case type, teeth, shade, material and the type's other details, rush, remake, lab case #, tracking #, notes, lab messages and history. In-house cases get their case type's steps as a checklist (who checked each step and when); outside labs get the steps Open Dental doesn't keep. The board shows the case type, rush, teeth and checklist progress.
 - **Settings → Import from the Hostinger app** (owners and admins): choose the Hostinger app's *Full backup (.json)*. Each tracker case is matched to its Open Dental lab case: cases the old Open Dental sync made are looked up by their key through the gateway (when the gateway has `LAB_SYNC_SECRET`), the rest by patient number, lab and dates. You see the matches, the open cases with no match and what stays behind **before** anything is saved; then **Import** copies the tracker's own fields and the office's case types, steps and lists. Names, chart numbers, birth dates and lab website logins are not copied. Delete the backup file from your computer afterwards: it has patient names and the labs' website passwords.
-- Coming next: editing case types, steps and materials in Settings, new cases, photos, search and Group by.
+- Coming next: editing case types, steps and materials in Settings, photos, search and Group by, and the seat appointment note when a case is checked.
 
 ## Try it on a Windows laptop with the demo Open Dental
 

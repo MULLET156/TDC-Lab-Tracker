@@ -85,6 +85,19 @@ function startFakeGateway({ opendental = 'demo' } = {}) {
         if (req.method === 'GET' && (m2 = od[1].match(/^\/patients\/(\d+)$/))) return send(200, api.patients[m2[1]]);
         if (req.method === 'GET' && (m2 = od[1].match(/^\/appointments\/(\d+)$/))) return send(200, api.appointments[m2[1]]);
         if (req.method === 'GET' && od[1] === '/laboratories') return send(200, api.labs);
+        if (req.method === 'GET' && (m2 = od[1].match(/^\/laboratories\/(\d+)$/))) { const l = api.labs.find((x) => String(x.LaboratoryNum) === m2[1]); return l ? send(200, l) : send(404, { error: { message: 'not found' } }); }
+        if (req.method === 'GET' && od[1] === '/patients') {
+          const ln = String(url.searchParams.get('LName') || '').toLowerCase();
+          return send(200, Object.values(api.patients).filter((x) => x.LName.toLowerCase().startsWith(ln)));
+        }
+        if (req.method === 'GET' && od[1] === '/appointments') return send(200, Object.values(api.appointments).filter((x) => String(x.PatNum) === url.searchParams.get('PatNum')));
+        if (req.method === 'POST' && od[1] === '/labcases') {
+          const b = JSON.parse(body);
+          if (api.failPost) return send(500, { error: { message: 'Open Dental is busy' } });
+          const n = 800 + Object.keys(api.cases).length;
+          api.cases[n] = { LabCaseNum: n, PlannedAptNum: 0, AptNum: 0, DateTimeSent: Z, DateTimeDue: Z, DateTimeRecd: Z, DateTimeChecked: Z, Instructions: '', ...b };
+          return send(201, api.cases[n]);
+        }
         if (req.method === 'GET' && od[1] === '/labcases') return send(200, Object.values(api.cases).filter((c) => String(c.PatNum) === url.searchParams.get('PatNum')));
         if (req.method === 'GET' && od[1] === '/providers') return send(200, api.providers);
         return send(403, { error: { message: 'not allowed' } });

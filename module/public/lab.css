@@ -5,7 +5,6 @@
 .lab-confirm { max-width: 520px; margin: 24px auto; }
 .lab-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 0 16px; }
 .lab-checks { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 20px; margin: 4px 0 12px; }
-.lab-checks > label { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
 .lab-checklist, .lab-comms, .lab-history { list-style: none; margin: 0; padding: 0; }
 .lab-checklist li { border-top: 1px solid var(--tdc-line); }
 .lab-checklist li:first-child { border-top: 0; }
@@ -13,4 +12,3 @@
 .lab-check { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; text-align: left; }
 .lab-comms li, .lab-history li { padding: 6px 0; border-top: 1px solid var(--tdc-line); }
 .lab-comms p { margin: 2px 0 0; white-space: pre-wrap; }
-.lab-inline { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }

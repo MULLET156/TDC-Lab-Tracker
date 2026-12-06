@@ -262,7 +262,68 @@ function createData({ gatewayUrl, gatewayKey, demoOnly, client, now = () => Date
     return out;
   }
 
-  return { checkNow, recheck, ready, setGatewayKey, isOff, openCases, caseDetail, setStep, labCasesFor, labs, syncKeys, guard: () => ({ ...guard }) };
+  /** Patients for the New case search: "smi" or "smi, j" (last, first). Name and birth date only. */
+  async function searchPatients(q) {
+    const o = await live();
+    const [last, first] = String(q || '').split(',').map((x) => x.trim());
+    if (!last || last.length < 2) return [];
+    const rows = (await o.getAll('/patients', { LName: last.slice(0, 40), FName: first ? first.slice(0, 40) : undefined, hideInactive: true }, { limit: 25 })).rows;
+    return rows.filter((r) => r && r.PatNum).map((r) => ({
+      patNum: Number(r.PatNum),
+      name: [String(r.Preferred || '').trim() || String(r.FName || '').trim(), String(r.LName || '').trim()].filter(Boolean).join(' '),
+      born: odDay(r.Birthdate),
+    }));
+  }
+
+  /** One patient's name for the New case form (null if Open Dental has no such patient). */
+  async function patientName(patNum) {
+    const o = await live();
+    const r = await o.request('GET', `/patients/${Number(patNum)}`).catch((e) => { if (e && e.status === 404) return null; throw e; });
+    if (!r || !Number(r.PatNum)) return null;
+    return { patNum: Number(r.PatNum), name: [String(r.Preferred || '').trim() || String(r.FName || '').trim(), String(r.LName || '').trim()].filter(Boolean).join(' '), born: odDay(r.Birthdate) };
+  }
+
+  /** The patient's Scheduled appointments from today on (a seat appointment to link). */
+  async function upcomingAppointments(patNum, today) {
+    const o = await live();
+    const rows = (await o.getAll('/appointments', { PatNum: Number(patNum) }, { limit: 200 })).rows;
+    return rows
+      .filter((a) => a && aptStatusName(a.AptStatus) === 'Scheduled' && odDay(a.AptDateTime) && odDay(a.AptDateTime) >= today)
+      .map((a) => ({ aptNum: Number(a.AptNum), at: odDateTime(a.AptDateTime), what: String(a.ProcDescript || '').slice(0, 80) }))
+      .sort((a, b) => a.at.localeCompare(b.at))
+      .slice(0, 10);
+  }
+
+  /** Providers who can be the doctor on a case (not hidden), doctors first. */
+  async function doctors() {
+    await live();
+    const rows = await cachedGet('/providers');
+    return rows
+      .filter((p) => p && String(p.IsHidden) !== 'true' && p.IsHidden !== true)
+      .map((p) => ({ provNum: Number(p.ProvNum), name: doctorName(p), secondary: String(p.IsSecondary) === 'true' || p.IsSecondary === true }))
+      .sort((a, b) => Number(a.secondary) - Number(b.secondary) || a.name.localeCompare(b.name));
+  }
+
+  /**
+   * Create a lab case in Open Dental with the shared od_create_lab_case tool (it checks the
+   * lab and that a seat appointment is the patient's Scheduled one), then read it back.
+   */
+  async function createCase(a) {
+    const o = await live();
+    const tool = buildLabTools(o, { allowWrites: true }).find((t) => t.name === 'od_create_lab_case');
+    const res = await tool.run(a);
+    const made = res && res.results;
+    const num = Number(made && made.LabCaseNum);
+    if (!num) throw Object.assign(new Error('Open Dental did not return the new lab case. Check Open Dental before trying again, so it isn\'t made twice.'), { code: 'not_applied' });
+    const back = await o.request('GET', `/labcases/${num}`);
+    if (!back || Number(back.PatNum) !== Number(a.pat_num) || Number(back.LaboratoryNum) !== Number(a.lab_num)) {
+      throw Object.assign(new Error(`Open Dental's lab case ${num} doesn't match what was sent. Check it in Open Dental.`), { code: 'not_applied' });
+    }
+    cache.clear();
+    return num;
+  }
+
+  return { checkNow, recheck, ready, setGatewayKey, isOff, openCases, caseDetail, setStep, labCasesFor, labs, syncKeys, searchPatients, patientName, upcomingAppointments, doctors, createCase, guard: () => ({ ...guard }) };
 }
 
 module.exports = { createData, caseFromRow, shortName, odDay, odDateTime, doctorName };

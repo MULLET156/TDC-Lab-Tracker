@@ -129,7 +129,7 @@ function page(who, title, inner) {
 <body data-module="lab">
 <main class="tdc-main">
 <nav class="tdc-actions" aria-label="Page actions">
-<a class="tdc-hbtn" data-kind="list" data-icon="list" href="${b}/">All cases</a>${hasRole(who, ADMIN_ROLES) ? `<a class="tdc-hbtn" data-icon="settings" href="${b}/settings">Settings</a>` : ''}
+<a class="tdc-hbtn" data-kind="new" data-icon="plus" href="${b}/new">New case</a><a class="tdc-hbtn" data-kind="list" data-icon="list" href="${b}/">All cases</a>${hasRole(who, ADMIN_ROLES) ? `<a class="tdc-hbtn" data-kind="setup" data-icon="settings" href="${b}/settings">Settings</a>` : ''}
 </nav>
 ${inner}
 </main>
@@ -225,8 +225,8 @@ ${fieldHtml}
 <div class="tdc-field"><label for="lab-labno">Lab case #</label><input id="lab-labno" name="labNo" value="${esc(e.labNo || '')}" maxlength="60" autocomplete="off"></div>
 <div class="tdc-field"><label for="lab-track">Tracking #</label><input id="lab-track" name="tracking" value="${esc(e.tracking || '')}" maxlength="80" autocomplete="off"></div>
 </div>
-<div class="lab-checks"><label><input type="checkbox" name="rush"${e.rush ? ' checked' : ''}> Rush</label>
-<label><input type="checkbox" name="remake"${e.remake ? ' checked' : ''}> Remake</label>
+<div class="lab-checks"><label class="tdc-check"><input type="checkbox" name="rush"${e.rush ? ' checked' : ''}> Rush</label>
+<label class="tdc-check"><input type="checkbox" name="remake"${e.remake ? ' checked' : ''}> Remake</label>
 <div class="tdc-field"><label for="lab-remake">Remake reason</label><input id="lab-remake" name="remakeReason" value="${esc(e.remakeReason || '')}" maxlength="200" autocomplete="off"></div></div>
 <div class="tdc-field"><label for="lab-notes">Notes</label><textarea id="lab-notes" name="notes" rows="3" maxlength="4000">${esc(e.notes || '')}</textarea></div>
 ${lists.join('')}
@@ -307,6 +307,62 @@ function confirmPage(who, c, s, today) {
 </form></section>`);
 }
 
+// ---------- New case: made in Open Dental, the tracker's fields here ----------
+
+function newSearchPage(who, q, found, today) {
+  const b = esc(who.base);
+  const born = (d) => (d ? ` · born ${new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })}` : '');
+  return page(who, 'New case', `<header class="tdc-pagehead"><h2><span data-icon="plus"></span>New case</h2><p class="tdc-help">The case is made in Open Dental, so it shows there and in the Daysheet too.</p></header>
+<section class="tdc-card"><form class="tdc-form" method="get" action="${b}/new" role="search">
+<div class="tdc-field"><label for="lab-q">Patient (last name, or last, first)</label><input id="lab-q" name="q" value="${esc(q)}" minlength="2" maxlength="80" autocomplete="off" autofocus required placeholder="e.g. smi or smith, j"></div>
+<div class="tdc-btn-row"><button class="tdc-btn tdc-btn-primary" type="submit">Find</button></div></form></section>
+${q ? (found.length ? `<section class="tdc-list" aria-label="Patients">${found.map((p) => `<a class="tdc-row" data-status="info" href="${b}/new?pat=${p.patNum}"><div class="tdc-row-main"><p class="tdc-row-title">${esc(p.name)}</p><div class="tdc-row-chips"><span class="tdc-chip">${esc(born(p.born).slice(3))}</span></div></div></a>`).join('')}</section>` : '<div class="tdc-empty"><p>No patients found</p>Check the spelling, or type fewer letters.</div>') : ''}`);
+}
+
+function newFormPage(who, pat, labs, docs, appts, settings, values, today, problem) {
+  const b = esc(who.base);
+  const v = values || {};
+  const sel = (a, b2) => (String(a) === String(b2) ? ' selected' : '');
+  const inHouseFirst = [...labs].sort((a, b2) => Number(X.isInHouse(b2.Description, settings)) - Number(X.isInHouse(a.Description, settings)) || String(a.Description).localeCompare(String(b2.Description)));
+  const typeOpts = GROUPS.map((g) => {
+    const list = X.types(settings).filter((x) => (x.group || 'Other') === g);
+    return list.length ? `<optgroup label="${esc(g)}">${list.map((x) => `<option value="${esc(x.id)}"${sel(x.id, v.type)}>${esc(x.name)}</option>`).join('')}</optgroup>` : '';
+  }).join('');
+  return page(who, 'New case', `${problem ? `<div class="tdc-callout" data-status="warn" role="alert"><span data-icon="alert"></span><div><strong>Not made yet.</strong>${esc(problem)}</div></div>` : ''}
+<header class="tdc-pagehead"><h2><span data-icon="plus"></span>New case for ${esc(pat.name)}</h2><p class="tdc-help"><a href="${b}/new">Pick a different patient</a></p></header>
+<form class="tdc-form" method="post" action="${b}/new">
+<input type="hidden" name="pat" value="${pat.patNum}">
+<section class="tdc-card"><h3>In Open Dental</h3><div class="lab-grid">
+<div class="tdc-field"><label for="lab-lab">Made by</label><select id="lab-lab" name="lab" required><option value="">Choose…</option>${inHouseFirst.map((l) => `<option value="${Number(l.LaboratoryNum)}"${sel(l.LaboratoryNum, v.lab)}>${esc(l.Description)}</option>`).join('')}</select></div>
+<div class="tdc-field"><label for="lab-doc">Doctor</label><select id="lab-doc" name="prov" required><option value="">Choose…</option>${docs.map((d) => `<option value="${d.provNum}"${sel(d.provNum, v.prov || settings.defaultDoctor)}>${esc(d.name)}</option>`).join('')}</select></div>
+<div class="tdc-field"><label for="lab-due">Due back</label><input id="lab-due" type="date" name="due" value="${esc(v.due || '')}" min="${today}"></div>
+<div class="tdc-field"><label for="lab-seat">Seat appointment</label><select id="lab-seat" name="apt"><option value="">None yet</option>${appts.map((a) => `<option value="${a.aptNum}"${sel(a.aptNum, v.apt)}>${esc(dayLabel(a.at.slice(0, 10), today))}, ${esc(timeLabel(a.at))}${a.what ? ' · ' + esc(a.what) : ''}</option>`).join('')}</select></div>
+</div>
+<div class="tdc-field"><label for="lab-instr">Instructions for the lab</label><textarea id="lab-instr" name="instructions" rows="3" maxlength="2000">${esc(v.instructions || '')}</textarea></div>
+<label class="tdc-check"><input type="checkbox" name="sent"${v.sent ? ' checked' : ''}> Sent to the lab today</label>
+</section>
+<section class="tdc-card"><h3>In the tracker</h3><div class="lab-grid">
+<div class="tdc-field"><label for="lab-type">Case type</label><select id="lab-type" name="type"><option value="">Not set</option>${typeOpts}</select></div>
+<div class="tdc-field"><label for="lab-teeth">Teeth</label><input id="lab-teeth" name="teeth" value="${esc(v.teeth || '')}" placeholder="e.g. 3, 14-15" maxlength="120" autocomplete="off"></div>
+</div>
+<label class="tdc-check"><input type="checkbox" name="rush"${v.rush ? ' checked' : ''}> Rush</label>
+<p class="tdc-help">Shade, material and the other details go on the case page after it's made.</p>
+</section>
+<div class="tdc-btn-row"><button class="tdc-btn tdc-btn-primary" type="submit">Next: check and make it</button> <a class="tdc-btn" href="${b}/">Cancel</a></div>
+</form>`);
+}
+
+function newConfirmPage(who, pat, form, labName, docName, appt, typeName, today) {
+  const b = esc(who.base);
+  const hidden = [...form.entries()].filter(([k]) => k !== 'confirm').map(([k, val]) => `<input type="hidden" name="${esc(k)}" value="${esc(val)}">`).join('');
+  const row = (label, value) => (value ? `<div><dt>${label}</dt><dd>${esc(value)}</dd></div>` : '');
+  return page(who, 'Confirm', `<section class="tdc-card tdc-dialog lab-confirm" role="alertdialog" aria-labelledby="lab-confirm-title">
+<h2 id="lab-confirm-title" class="tdc-dtitle">Make this lab case in Open Dental?</h2>
+<dl class="tdc-details">${row('Patient', pat.name)}${row('Made by', labName)}${row('Doctor', docName)}${row('Due back', form.get('due') ? dayLabel(form.get('due'), today) : 'No due date')}${row('Seat appointment', appt ? `${dayLabel(appt.at.slice(0, 10), today)}, ${timeLabel(appt.at)}` : 'None yet')}${row('Sent', form.get('sent') === 'on' ? 'Today' : 'Not yet')}${row('Case type', typeName)}${row('Teeth', form.get('teeth'))}${row('Instructions', form.get('instructions'))}</dl>
+<form method="post" action="${b}/new">${hidden}<input type="hidden" name="confirm" value="yes">
+<div class="tdc-btn-row"><button class="tdc-btn tdc-btn-primary" type="submit">Yes, make the case</button> <a class="tdc-btn" href="${b}/new?pat=${pat.patNum}">Go back</a></div></form></section>`);
+}
+
 // ---------- Settings → Import from the Hostinger app (owner and admin) ----------
 
 function settingsPage(who, store, job) {
@@ -352,7 +408,7 @@ ${p.needsMatch.length ? `<p>${p.needsMatch.length} open cases had no match in Op
 </dl>
 <form method="post" action="${b}/settings/import/apply" class="tdc-form">
 <input type="hidden" name="job" value="${esc(job.id)}">
-${already ? '<label class="lab-inline"><input type="checkbox" name="replace"> Replace the tracker fields already here with the ones in the file</label>' : ''}
+${already ? '<label class="tdc-check"><input type="checkbox" name="replace"> Replace the tracker fields already here with the ones in the file</label>' : ''}
 <div class="tdc-btn-row"><button class="tdc-btn tdc-btn-primary" type="submit">Import ${p.matched.length} cases</button></div></form>
 <form method="post" action="${b}/settings/import/cancel"><input type="hidden" name="job" value="${esc(job.id)}"><button class="tdc-btn" type="submit">Start over</button></form>
 </section>
@@ -404,6 +460,74 @@ function createApp({ secret, data, store, log = (l) => console.log(l), now = () 
     if (p === '/' && req.method === 'GET') {
       try { return send(res, 200, boardPage(who, await data.openCases(), today, store)); }
       catch (e) { if (e && (e.code === 'off' || e.code === 'paused')) return send(res, 200, pausedPage(who, e)); throw e; }
+    }
+
+    if (p === '/new') {
+      try {
+        const settings = store.settings();
+        const form = req.method === 'POST' ? await readForm(req, 16384) : url.searchParams;
+        const patNum = Number(form.get('pat'));
+        if (req.method === 'GET' && !patNum) {
+          const q = String(url.searchParams.get('q') || '').trim().slice(0, 80);
+          return send(res, 200, newSearchPage(who, q, q ? await data.searchPatients(q) : [], today));
+        }
+        if (!Number.isInteger(patNum) || patNum < 1) return send(res, 400, page(who, 'New case', '<div class="tdc-card"><h1>Pick a patient first</h1></div>'));
+        const pat = await data.patientName(patNum);
+        if (!pat) return send(res, 404, page(who, 'New case', '<div class="tdc-card"><h1>Patient not found</h1></div>'));
+        const [labs, docs, appts] = await Promise.all([data.labs(), data.doctors(), data.upcomingAppointments(patNum, today)]);
+        const values = Object.fromEntries([...form.entries()]);
+        const again = (problem, status = 400) => send(res, status, newFormPage(who, pat, labs, docs, appts, settings, values, today, problem));
+        if (req.method === 'GET') return send(res, 200, newFormPage(who, pat, labs, docs, appts, settings, null, today));
+        if (req.method !== 'POST') return send(res, 405, 'Method not allowed', 'text/plain');
+
+        // Check everything before anything is made.
+        const lab = labs.find((l) => Number(l.LaboratoryNum) === Number(form.get('lab')));
+        const doc = docs.find((d) => d.provNum === Number(form.get('prov')));
+        const appt = form.get('apt') ? appts.find((a) => a.aptNum === Number(form.get('apt'))) : null;
+        const due = String(form.get('due') || '');
+        if (!lab) return again('Choose who makes it.');
+        if (!doc) return again('Choose the doctor.');
+        if (form.get('apt') && !appt) return again('That seat appointment is no longer scheduled. Choose it again.');
+        if (due && (!/^\d{4}-\d{2}-\d{2}$/.test(due) || due < today)) return again('The due date must be today or later.');
+        if (appt && due && due > appt.at.slice(0, 10)) return again(`It would be due back after the seat appointment (${dayLabel(appt.at.slice(0, 10), today)}). Change the due date or the appointment.`);
+        const typeId = String(form.get('type') || '');
+        const type = typeId ? X.typeOf(settings, typeId) : null;
+        if (typeId && !type) return again('Unknown case type.');
+        const teeth = X.parseTeeth(form.get('teeth'));
+        if (teeth === null) return again('Teeth: use tooth numbers 1–32 or letters A–T, like "3, 14-15".');
+        if (form.get('confirm') !== 'yes') return send(res, 200, newConfirmPage(who, pat, form, lab.Description, doc.name, appt, type && type.name, today));
+
+        let num;
+        try {
+          num = await data.createCase({
+            pat_num: patNum, lab_num: Number(lab.LaboratoryNum), prov_num: doc.provNum,
+            instructions: String(form.get('instructions') || '').trim().slice(0, 2000) || undefined,
+            due: due || undefined, apt_num: appt ? appt.aptNum : undefined, mark_sent: form.get('sent') === 'on',
+          });
+        } catch (e) {
+          log(JSON.stringify({ time: new Date().toISOString(), event: 'create_failed', code: (e && e.code) || 'error' }));
+          if (e && (e.code === 'off' || e.code === 'paused')) throw e;
+          return again(`Open Dental didn't make it: ${(e && e.message) || 'try again in a moment.'}`, 502);
+        }
+        const by = who.name || who.user; const at = now().getTime();
+        const inHouse = X.isInHouse(lab.Description, settings);
+        store.updateCase(num, () => {
+          const e = { type: typeId || undefined, teeth, rush: form.get('rush') === 'on' || undefined, log: [{ at, by, what: 'Case made in Open Dental' }] };
+          if (type && type.fields.includes('material')) {
+            const { DEF_MAT } = require('./library');
+            if (DEF_MAT[type.id] && DEF_MAT[type.id][1]) e.fields = { material: DEF_MAT[type.id][1] };
+          }
+          e.steps = X.stepsFor(e, settings, inHouse);
+          return e;
+        });
+        log(JSON.stringify({ time: new Date().toISOString(), event: 'case_created', case: num }));
+        res.writeHead(303, { Location: `/case/${num}?saved=new`, 'Cache-Control': 'no-store' });
+        return res.end();
+      } catch (e) {
+        if (e && (e.code === 'off' || e.code === 'paused')) return send(res, 200, pausedPage(who, e));
+        if (e && e.code === 'too_big') return send(res, 413, 'Too big', 'text/plain');
+        throw e;
+      }
     }
 
     if (p === '/settings' || p.startsWith('/settings/')) {
@@ -473,7 +597,7 @@ function createApp({ secret, data, store, log = (l) => console.log(l), now = () 
           const c = await data.caseDetail(num);
           if (!c) return notFound();
           const done = STEPS.find((x) => x.step === url.searchParams.get('done'));
-          const saved = { details: 'Details saved.', check: 'Checklist saved.', comm: 'Message added.' }[url.searchParams.get('saved')];
+          const saved = { details: 'Details saved.', check: 'Checklist saved.', comm: 'Message added.', new: 'Case made in Open Dental.' }[url.searchParams.get('saved')];
           return show(200, c, done ? { status: 'ok', html: `<strong>Saved in Open Dental.</strong>${esc(done.done)}` } : saved ? { status: 'ok', html: `<strong>${saved}</strong>` } : null);
         }
         if (action && req.method === 'POST') {
