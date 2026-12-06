@@ -34,16 +34,19 @@ function createPhotos({ dir }) {
       return { id: m[1], ext: m[2], bytes: st.size, at: st.mtimeMs };
     }).sort((a, b) => b.at - a.at);
   }
-  function add(num, buf) {
+  /** Add a photo. fromId: a stable id for imported photos, so importing twice adds nothing. Returns the id, or null if already there. */
+  function add(num, buf, fromId) {
     const bad = (m) => { throw Object.assign(new Error(m), { code: 'bad_input' }); };
     if (!buf || !buf.length) bad('Choose a photo first.');
     if (buf.length > MAX_BYTES) bad('That photo is over 12 MB.');
     const ext = kindOf(buf);
     if (!ext) bad('Only JPEG, PNG or WebP photos. On an iPhone, Settings → Camera → Formats → Most Compatible.');
-    if (list(num).length >= MAX_PER_CASE) bad(`This case already has ${MAX_PER_CASE} photos. Delete one first.`);
+    const id = fromId ? crypto.createHash('sha256').update('hostinger-photo:' + fromId).digest('hex').slice(0, 16) : crypto.randomBytes(8).toString('hex');
+    const have = list(num);
+    if (fromId && have.some((x) => x.id === id)) return null;
+    if (have.length >= MAX_PER_CASE) bad(`This case already has ${MAX_PER_CASE} photos. Delete one first.`);
     const d = caseDir(num);
     fs.mkdirSync(d, { recursive: true, mode: 0o700 });
-    const id = crypto.randomBytes(8).toString('hex');
     fs.writeFileSync(path.join(d, `${id}.${ext}`), buf, { mode: 0o600 });
     return id;
   }

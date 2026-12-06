@@ -6,7 +6,7 @@ The Lab Tracker as a **TDC Office module**: lab cases from Open Dental (through 
 - Node.js 20+ built-ins only. Open Dental only through the gateway, with this module's own key (`lab` preset).
 - Follows [CONTRACT.md](https://github.com/MULLET156/TDC-Office-Plan/blob/main/CONTRACT.md) and [DESIGN.md](https://github.com/MULLET156/TDC-Office-Plan/blob/main/DESIGN.md).
 
-## What it does so far (0.11.0)
+## What it does so far (0.12.0)
 
 - **Status tiles** as in the Hostinger app: Active · Sent out · Overdue (with the 911 count) · Ready to deliver · On hold. Tapping one filters the list; on phones they are the bottom tab bar.
 - **Cases:** every lab case in Open Dental that isn't delivered, grouped as Late, Received not checked, Ready to deliver, At the lab, Not sent yet. A checked case stays under Ready to deliver until its seat appointment is complete (up to 30 days). 911 marks a case whose seat appointment is within a week and that isn't back. **Search as you type** (patient, case type, teeth, notes, lab case #), a lab filter, and **Group by** Status · Case type · Lab (remembered on the device).
@@ -17,7 +17,8 @@ The Lab Tracker as a **TDC Office module**: lab cases from Open Dental (through 
 - **Settings → Import from the Hostinger app** (owners and admins): choose the Hostinger app's *Full backup (.json)*. Each tracker case is matched to its Open Dental lab case: cases the old Open Dental sync made are looked up by their key through the gateway (when the gateway has `LAB_SYNC_SECRET`), the rest by patient number, lab and dates. You see the matches, the open cases with no match and what stays behind **before** anything is saved; then **Import** copies the tracker's own fields and the office's case types, steps and lists. Names, chart numbers, birth dates and lab website logins are not copied. Delete the backup file from your computer afterwards: it has patient names and the labs' website passwords.
 - **Settings** (owners and admins): edit the case types (name, group, steps, details asked for), add or remove one, the outside-lab steps, materials, shades and the default doctor for New case. Each list can go back to the standard one.
 - **Photos** on each case: add (JPEG, PNG or WebP, up to 12 MB, 30 per case), view, delete (asks first). They're kept in `data/photos/` on the office server, never on Hostinger.
-- Coming next: bringing the Hostinger app's photos over, the lab slip and case label printing.
+- **Photos from the Hostinger app:** after the cases, Settings → Photos from the Hostinger app takes the Hostinger app's *Photos for the new Lab Tracker (.json)* files (about 20 MB each) and puts each photo on its imported case. Importing a file twice adds nothing.
+- Coming next: the lab slip and case label printing.
 
 ## Try it on a Windows laptop with the demo Open Dental
 

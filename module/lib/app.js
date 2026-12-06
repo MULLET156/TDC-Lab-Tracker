@@ -503,6 +503,10 @@ ${job && job.state !== 'done' ? `<p><a class="tdc-btn tdc-btn-primary" href="${b
 <div class="tdc-field"><label for="lab-backup">Backup file (.json)</label><input id="lab-backup" type="file" name="backup" accept=".json,application/json" required></div>
 <div class="tdc-btn-row"><button class="tdc-btn tdc-btn-primary" type="submit">Check the file</button></div></form>`}
 </section>
+${st.importedIds ? `<section class="tdc-card"><h3>Photos from the Hostinger app</h3>
+<p>After the cases: in the Hostinger Lab Tracker, <strong>Setup → Backup, import &amp; export → Photos for the new Lab Tracker (.json)</strong>. It may make several files of about 20 MB; import each one here. Importing a file twice adds nothing.</p>
+<form class="tdc-form" method="post" action="${b}/settings/photos" enctype="multipart/form-data"><div class="tdc-field"><label for="lab-phfile">Photos file (.json)</label><input id="lab-phfile" type="file" name="photos" accept=".json,application/json" required></div>
+<div class="tdc-btn-row"><button class="tdc-btn tdc-btn-primary" type="submit">Import the photos</button></div></form></section>` : ''}
 ${listsCards(who, st, doctors)}`);
 }
 
@@ -706,6 +710,29 @@ function createApp({ secret, data, store, photos, log = (l) => console.log(l), n
         res.writeHead(303, { Location: '/settings/import' });
         return res.end();
       }
+      if (p === '/settings/photos' && req.method === 'POST') {
+        let up;
+        try { up = await readMultipart(req, 24 * 1024 * 1024); } catch (e) { if (e && e.code === 'too_big') return send(res, 413, settingsPage(who, store, job, [], { status: 'warn', html: '<strong>That file is too big.</strong>The limit is 24 MB. The Hostinger app makes files of about 20 MB; import them one at a time.' })); throw e; }
+        const map = store.settings().importedIds || {};
+        let d;
+        try { d = JSON.parse(up.files.photos ? up.files.photos.data.toString('utf8') : ''); } catch { d = null; }
+        if (!d || d.app !== 'tdc-lab-photos' || d.version !== 1 || !Array.isArray(d.photos)) {
+          return send(res, 400, settingsPage(who, store, job, [], { status: 'warn', html: '<strong>Not imported.</strong>That isn\'t a Lab Tracker photos file. In the Hostinger app: Setup → Backup, import &amp; export → Photos for the new Lab Tracker.' }));
+        }
+        if (!Object.keys(map).length) return send(res, 400, settingsPage(who, store, job, [], { status: 'warn', html: '<strong>Import the cases first.</strong>Photos go onto the cases the case import matched.' }));
+        let added = 0; let there = 0; let noCase = 0; let refused = 0;
+        for (const ph of d.photos) {
+          const num = map[String(ph && ph.caseId)];
+          const m = /^data:image\/(?:jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(String((ph && ph.src) || ''));
+          if (!num) { noCase++; continue; }
+          if (!m) { refused++; continue; }
+          try { (photos.add(num, Buffer.from(m[1], 'base64'), String(ph.id)) ? added++ : there++); } catch (e) { if (e && e.code === 'bad_input') refused++; else throw e; }
+        }
+        log(JSON.stringify({ time: new Date().toISOString(), event: 'photos_imported', added, there, noCase, refused }));
+        lastSaved.set(who.user, `Photos: ${added} added${there ? `, ${there} were already here` : ''}${noCase ? `, ${noCase} belong to cases that weren't imported` : ''}${refused ? `, ${refused} couldn't be used` : ''}.${d.parts > 1 ? ` This was file ${Number(d.part) || '?'} of ${Number(d.parts)}.` : ''}`);
+        res.writeHead(303, { Location: '/settings?saved=1', 'Cache-Control': 'no-store' });
+        return res.end();
+      }
       if ((p === '/settings/import/apply' || p === '/settings/import/cancel') && req.method === 'POST') {
         const form = await readForm(req);
         if (!job || form.get('job') !== job.id) { res.writeHead(303, { Location: '/settings' }); return res.end(); }
@@ -720,7 +747,10 @@ function createApp({ secret, data, store, photos, log = (l) => console.log(l), n
           saved++;
         }
         const imported = job.plan.settings;
-        store.setSettings((cur) => ({ ...cur, ...imported, importedAt: at }));
+        // Which Hostinger case became which Open Dental case: the photos import uses it. Ids only.
+        const ids = {};
+        for (const m of job.plan.matched) if (m.tc.id) ids[String(m.tc.id).slice(0, 80)] = m.labCaseNum;
+        store.setSettings((cur) => ({ ...cur, ...imported, importedAt: at, importedIds: { ...(cur.importedIds || {}), ...ids } }));
         job.state = 'done'; job.result = { saved, skipped };
         job.plan.matched = []; // drop the file's contents from memory
         log(JSON.stringify({ time: new Date().toISOString(), event: 'import_saved', saved, skipped }));
