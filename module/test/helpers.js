@@ -6,6 +6,10 @@ const crypto = require('node:crypto');
 const { tdcSignature } = require('../lib/tdc-verify');
 const { createApp } = require('../lib/app');
 const { createData } = require('../lib/data');
+const { createStore } = require('../lib/store');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 
 const SECRET = crypto.randomBytes(32).toString('hex');
 const TODAY = '2026-11-16'; // a Monday
@@ -93,9 +97,11 @@ async function startModule({ gateway, gatewayUrl, demoOnly = true, gatewayKey = 
   const logs = [];
   const url = gatewayUrl || `http://127.0.0.1:${gateway.address().port}`;
   const data = createData({ gatewayUrl: url, gatewayKey, demoOnly });
-  const app = createApp({ secret: SECRET, data, log: (o) => logs.push(o), now: () => NOW });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lab-test-'));
+  const store = createStore({ dir, now: () => NOW.getTime() });
+  const app = createApp({ secret: SECRET, data, store, log: (o) => logs.push(o), now: () => NOW });
   await new Promise((r) => app.listen(0, '127.0.0.1', r));
-  return { app, data, logs, port: app.address().port };
+  return { app, data, store, dir, logs, port: app.address().port };
 }
 
 function call(port, method, pathAndQuery, { user = 'jtester', name = 'Jo Tester', roles = 'front', base = '/m/lab', sign = true, time = Date.now(), headers: extra = {}, form = null, secret = SECRET } = {}) {
