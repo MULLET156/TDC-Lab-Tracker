@@ -105,3 +105,24 @@ test('teeth parsing', () => {
   assert.strictEqual(X.parseTeeth('5-3'), null);
   assert.strictEqual(X.parseTeeth('U'), null);
 });
+
+test('board: search, lab filter and Group by', async () => {
+  await call(mod.port, 'POST', '/case/703/details', { form: { type: 'crown', teeth: '3', notes: 'zirconia please' } });
+  let r = await call(mod.port, 'GET', '/?q=zircon');
+  assert.match(r.text, /C\. Mockford/);
+  assert.doesNotMatch(r.text, /B\. Sampleton/);
+  assert.match(r.text, /Clear search/);
+  r = await call(mod.port, 'GET', '/?q=nobody-matches');
+  assert.match(r.text, /No cases match/);
+  r = await call(mod.port, 'GET', '/?lab=In-house');
+  assert.match(r.text, /C\. Mockford/);
+  assert.doesNotMatch(r.text, /D\. Dummer/);
+  r = await call(mod.port, 'GET', '/?group=type');
+  assert.match(r.text, /<span>Crown \(CEREC\)<\/span><span class="tdc-gcount">1<\/span>/);
+  assert.match(r.text, /<span>No case type<\/span>/);
+  assert.match(r.text, /value="type" aria-pressed="true"/);
+  r = await call(mod.port, 'GET', '/?group=lab');
+  assert.match(r.text, /<span>Smile Lab<\/span><span class="tdc-gcount">4<\/span>/);
+  r = await call(mod.port, 'GET', '/?group=%3Cx%3E');
+  assert.match(r.text, /value="status" aria-pressed="true"/);
+});

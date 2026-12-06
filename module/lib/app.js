@@ -154,24 +154,55 @@ function rowChips(c, extras, settings) {
   ].join('');
 }
 
-function boardPage(who, cases, today, store) {
+const GROUP_BY = [['status', 'Status'], ['type', 'Case type'], ['lab', 'Lab']];
+
+function boardPage(who, all, today, store, query = {}) {
+  const b = esc(who.base);
   const settings = store.settings();
-  cases = [...cases].sort((a, b) => String(a.due || '9999').localeCompare(String(b.due || '9999')) || a.lastName.localeCompare(b.lastName));
-  const late = cases.filter((c) => !c.received && c.due && c.due < today);
-  const groups = [
-    { name: 'Late', status: 'alert', list: late },
-    { name: 'Received, not checked', status: 'warn', list: cases.filter((c) => c.received && !c.checked) },
-    { name: 'Ready to deliver', status: 'ok', list: cases.filter((c) => c.checked) },
-    { name: 'At the lab', status: 'info', list: cases.filter((c) => c.sent && !c.received && !late.includes(c)) },
-    { name: 'Not sent yet', status: 'new', list: cases.filter((c) => !c.sent && !c.received && !late.includes(c)) },
-  ];
-  const row = (c) => `<a class="tdc-row" data-status="${c.checked ? 'ok' : c.received ? 'warn' : late.includes(c) ? 'alert' : c.sent ? 'info' : 'new'}" href="${esc(who.base)}/case/${c.labCaseNum}">
+  const groupBy = GROUP_BY.some(([k]) => k === query.group) ? query.group : 'status';
+  const q = String(query.q || '').trim().toLowerCase().slice(0, 80);
+  const labFilter = String(query.lab || '');
+  const labs = [...new Set(all.map((c) => c.lab || 'Lab'))].sort();
+  const extrasOf = new Map(all.map((c) => [c.labCaseNum, X.view(store.getCase(c.labCaseNum), settings, X.isInHouse(c.lab, settings))]));
+  const typeName = (c) => { const t = X.typeOf(settings, extrasOf.get(c.labCaseNum).type); return t ? t.name : ''; };
+  let cases = [...all].sort((a, c) => String(a.due || '9999').localeCompare(String(c.due || '9999')) || a.lastName.localeCompare(c.lastName));
+  if (labFilter) cases = cases.filter((c) => (c.lab || 'Lab') === labFilter);
+  if (q) {
+    cases = cases.filter((c) => {
+      const e = extrasOf.get(c.labCaseNum);
+      return [c.patient, c.lastName, c.lab, typeName(c), X.teethLabel(e.teeth), e.labNo, e.tracking, e.notes, ...Object.values(e.fields || {})].join(' ').toLowerCase().includes(q);
+    });
+  }
+  const late = (c) => !c.received && c.due && c.due < today;
+  const statusOf = (c) => (c.checked ? 'ok' : c.received ? 'warn' : late(c) ? 'alert' : c.sent ? 'info' : 'new');
+  let groups;
+  if (groupBy === 'status') {
+    groups = [
+      { name: 'Late', status: 'alert', list: cases.filter(late) },
+      { name: 'Received, not checked', status: 'warn', list: cases.filter((c) => c.received && !c.checked) },
+      { name: 'Ready to deliver', status: 'ok', list: cases.filter((c) => c.checked) },
+      { name: 'At the lab', status: 'info', list: cases.filter((c) => c.sent && !c.received && !late(c)) },
+      { name: 'Not sent yet', status: 'new', list: cases.filter((c) => !c.sent && !c.received && !late(c)) },
+    ];
+  } else {
+    const key = groupBy === 'type' ? (c) => typeName(c) || 'No case type' : (c) => c.lab || 'Lab';
+    const names = [...new Set(cases.map(key))].sort((a, c) => (a === 'No case type') - (c === 'No case type') || a.localeCompare(c));
+    groups = names.map((name) => ({ name, status: '', list: cases.filter((c) => key(c) === name) }));
+  }
+  const row = (c) => `<a class="tdc-row" data-status="${statusOf(c)}" href="${b}/case/${c.labCaseNum}">
 <div class="tdc-row-main"><p class="tdc-row-title">${esc(c.patient)}</p>
 <div class="tdc-row-chips">${rowChips(c, store.getCase(c.labCaseNum), settings)}${seatRisk(c, today) ? '<span class="tdc-chip tdc-chip-911">911</span>' : ''}</div></div>
-<div class="tdc-row-side">${c.due ? `<div${late.includes(c) ? ' class="tdc-urgent"' : ''}>Due ${esc(dayLabel(c.due, today))}</div>` : ''}${c.seat ? `<div>Seat ${esc(dayLabel(c.seat.slice(0, 10), today))}</div>` : ''}</div></a>`;
-  const body = groups.filter((g) => g.list.length).map((g) => `<h3 class="tdc-gh" data-status="${g.status}"><span>${g.name}</span><span class="tdc-gcount">${g.list.length}</span></h3>${g.list.map(row).join('')}`).join('');
-  return page(who, 'Cases', `<header class="tdc-pagehead"><h2><span data-icon="list"></span>Open cases</h2><span class="tdc-count">${cases.filter((c) => !c.checked).length} open</span><p class="tdc-help">Lab cases in Open Dental that aren't delivered yet. Checked cases stay under Ready to deliver until their seat appointment is done.</p></header>
-${cases.length ? `<section class="tdc-list" aria-label="Cases">${body}</section>` : '<div class="tdc-empty"><p>No open lab cases</p>Lab cases you add in Open Dental show up here.</div>'}`);
+<div class="tdc-row-side">${c.due ? `<div${late(c) ? ' class="tdc-urgent"' : ''}>Due ${esc(dayLabel(c.due, today))}</div>` : ''}${c.seat ? `<div>Seat ${esc(dayLabel(c.seat.slice(0, 10), today))}</div>` : ''}</div></a>`;
+  const body = groups.filter((g) => g.list.length).map((g) => `<h3 class="tdc-gh"${g.status ? ` data-status="${g.status}"` : ''}><span>${esc(g.name)}</span><span class="tdc-gcount">${g.list.length}</span></h3><section class="tdc-list" aria-label="${esc(g.name)}">${g.list.map(row).join('')}</section>`).join('');
+  return page(who, 'Cases', `<header class="tdc-pagehead"><h2><span data-icon="list"></span>Open cases</h2><span class="tdc-count">${all.filter((c) => !c.checked).length} open</span><p class="tdc-help">Lab cases in Open Dental that aren't delivered yet. Checked cases stay under Ready to deliver until their seat appointment is done.</p></header>
+<form class="tdc-find" method="get" action="${b}/" role="search">
+<input type="search" name="q" value="${esc(query.q || '')}" placeholder="Search patient, case type, teeth, notes…" aria-label="Search cases" maxlength="80">
+<select name="lab" aria-label="Lab"><option value="">All labs</option>${labs.map((l) => `<option${l === labFilter ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>
+<input type="hidden" name="group" value="${groupBy}">
+<button class="tdc-btn" type="submit">Find</button>${q || labFilter ? ` <a class="tdc-btn" href="${b}/?group=${groupBy}">Clear search</a>` : ''}
+</form>
+<form class="tdc-groupby" method="get" action="${b}/">${query.q ? `<input type="hidden" name="q" value="${esc(query.q)}">` : ''}${labFilter ? `<input type="hidden" name="lab" value="${esc(labFilter)}">` : ''}<span class="tdc-seg-label">Group by</span><div class="tdc-seg" role="group" aria-label="Group by">${GROUP_BY.map(([k, label]) => `<button type="submit" name="group" value="${k}" aria-pressed="${k === groupBy}">${label}</button>`).join('')}</div></form>
+${cases.length ? body : all.length ? '<div class="tdc-empty"><p>No cases match</p>Try fewer letters, or Clear search.</div>' : '<div class="tdc-empty"><p>No open lab cases</p>Lab cases you add in Open Dental show up here.</div>'}`);
 }
 
 const STEPS = [
@@ -458,7 +489,7 @@ function createApp({ secret, data, store, log = (l) => console.log(l), now = () 
     }
 
     if (p === '/' && req.method === 'GET') {
-      try { return send(res, 200, boardPage(who, await data.openCases(), today, store)); }
+      try { return send(res, 200, boardPage(who, await data.openCases(), today, store, Object.fromEntries(url.searchParams))); }
       catch (e) { if (e && (e.code === 'off' || e.code === 'paused')) return send(res, 200, pausedPage(who, e)); throw e; }
     }
 
