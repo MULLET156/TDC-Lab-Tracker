@@ -1,0 +1,34 @@
+# Lab Tracker — TDC Office module
+
+The Lab Tracker as a **TDC Office module**: lab cases from Open Dental (through the gateway), shown inside the Dental Dashboard with one login. It is replacing the PHP app on Hostinger (the rest of this repo). Until the switch, staff keep using the Hostinger site.
+
+- Module id `lab`, port `3105`, image `ghcr.io/mullet156/tdc-lab-tracker`.
+- Node.js 20+ built-ins only. Open Dental only through the gateway, with this module's own key (`lab` preset).
+- Follows [CONTRACT.md](https://github.com/MULLET156/TDC-Office-Plan/blob/main/CONTRACT.md) and [DESIGN.md](https://github.com/MULLET156/TDC-Office-Plan/blob/main/DESIGN.md).
+
+## What it does so far (0.1.0)
+
+- **Cases:** every open lab case in Open Dental (not checked yet), grouped as Late, Received not checked, At the lab, Not sent yet.
+- **Dashboard tiles:** Due back this week, Late, Received not checked.
+- Coming next: the case page, the tracker's own fields (case type and checklist, teeth, shade, material, notes, photos, links), Settings, the writes to Open Dental (sent, received, ready to deliver), and the import from the Hostinger app.
+
+## Try it on a Windows laptop with the demo Open Dental
+
+1. In **opendental-claude**, double-click `start-demo.cmd` (or `npm run demo`). It starts the demo Open Dental and the gateway, and prints test keys. Note the `lab` one.
+2. In the Dashboard: **Settings → Modules → Add a module**: id `lab`, address `http://127.0.0.1:3105`. Copy the secret it shows.
+3. In this `module` folder, copy `.env.example` to `.env`. Paste the secret after `MODULE_SECRET=` and the lab test key after `GATEWAY_KEY=`.
+4. Double-click `start.cmd`, then open the Lab Tracker in the Dashboard.
+
+Before every merge: `npm test` here, and from the Dashboard folder `node scripts\check-module.js http://127.0.0.1:3105 --env <path to this .env>`.
+
+## In the office (TrueNAS)
+
+It comes with the one-file install (`tdc-office.yaml`, see TDC-Office-Installer's INSTALL.md) as `tdc-lab`. Keys come from **Dashboard → Settings → Modules**; nobody edits a file. `truenas/compose.yaml` runs it on its own while it's being built. It updates itself at night from this repo's releases.
+
+## What it stores
+
+Nothing from Open Dental is written to disk: lab cases are asked for when a page needs them and kept in memory for a minute. The tracker's own fields will go in its `data/` folder (`/config` in the container), referring to cases by Open Dental's LabCaseNum.
+
+## License
+
+Private to Toledo Dental Care.

@@ -1,0 +1,15 @@
+{
+  "name": "tdc-lab-tracker",
+  "version": "0.1.0",
+  "description": "TDC Office module: lab cases from Open Dental (sent, due back, late, received, ready to deliver).",
+  "private": true,
+  "main": "server.js",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test",
+    "sync-core": "node scripts/sync-core.js",
+    "build": "node scripts/build.js"
+  },
+  "license": "UNLICENSED"
+}

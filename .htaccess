@@ -12,6 +12,8 @@ RewriteRule ^tdc-tiles\.php$ - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
 
 # Keep settings, the Git folder and project files private.
 RewriteRule (^|/)\.git(/|$) - [F,L]
+# The TDC Office module (module/) runs in the office, never here: the Hostinger site must not serve it.
+RewriteRule ^(module|\.github)(/|$) - [F,L]
 <FilesMatch "^(config\.php|data\.php|config\.sample\.php|README\.md|\.gitignore|.*\.sql|.*\.sqlite)$">
   Require all denied
 </FilesMatch>

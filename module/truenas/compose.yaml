@@ -1,0 +1,19 @@
+# Lab Tracker module on its own (while it's being built). In the office it comes with the
+# one-file install (tdc-office.yaml, MULLET156/TDC-Office-Installer) as tdc-lab.
+# Fill in <pool> (twice). Keys come from the Dashboard (Settings -> Modules) through
+# /config/shared/module.env.
+services:
+  tdc-lab:
+    image: ghcr.io/mullet156/tdc-lab-tracker:latest
+    restart: unless-stopped
+    network_mode: host
+    user: "568:568"
+    environment:
+      TZ: America/Los_Angeles
+      PORT: "3105"
+      GATEWAY_URL: http://127.0.0.1:8787
+      # AUTO_UPDATE: "off"     # never download (wins over Dashboard -> Settings -> Updates)
+      # UPDATE_PIN: "0.1.0"    # stay on one version
+    volumes:
+      - /mnt/<pool>/dental-office-suite/lab:/config
+      - /mnt/<pool>/dental-office-suite/module-settings/lab:/config/shared
