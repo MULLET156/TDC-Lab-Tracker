@@ -4,8 +4,10 @@
 // Input: the Hostinger app's own "Full backup (.json)" (Setup → Backup, import & export;
 // app "tdc-lab-cases", version 1). The module never connects to Hostinger.
 //
-// Each tracker case is matched to an Open Dental lab case: same patient number, then the
-// lab and the dates (sent, due, received, checked, created) decide. Matched cases bring
+// Each tracker case is matched to an Open Dental lab case. Cases the old lab sync made
+// (id "od-…") are looked up by key through the gateway (lab_sync_keys) when it can; the
+// rest by the same patient number, then the lab and the dates (sent, due, received,
+// checked, created). Matched cases bring
 // their own fields (case type, teeth, details, checklist, notes, lab messages, history)
 // into lib/store.js under the LabCaseNum. Names, chart numbers and birth dates are NOT
 // copied: those stay in Open Dental. Lab website logins are not copied either.
@@ -84,11 +86,24 @@ async function planImport(backup, od, { has = () => false, progress = () => {} }
     const pn = Number(tc.patNum);
     if (Number.isInteger(pn) && pn > 0) (byPatient.get(pn) || byPatient.set(pn, []).get(pn)).push(tc);
   }
+  const usedTc = new Set(); const usedRow = new Set(); const matched = [];
+  // 1. The sync's own keys, when the gateway can map them (exact).
+  const keyed = backup.cases.filter((tc) => /^od-[0-9a-f]{24}$/.test(String(tc.id || '')));
+  const map = keyed.length && od.syncKeys ? await od.syncKeys(keyed.map((tc) => tc.id)) : null;
+  for (const tc of keyed) {
+    const num = map && map.get(tc.id);
+    if (!num || usedRow.has(num)) continue;
+    usedTc.add(tc); usedRow.add(num);
+    matched.push({ tc, labCaseNum: num, already: has(num), by: 'key' });
+  }
+  // 2. Everything else: patient number, lab and dates.
   const pairs = [];
   let n = 0;
   for (const [pn, list] of byPatient) {
-    const rows = await od.labCasesFor(pn);
+    if (list.every((tc) => usedTc.has(tc))) { progress(++n, byPatient.size); continue; }
+    const rows = (await od.labCasesFor(pn)).filter((r) => !usedRow.has(Number(r.LabCaseNum)));
     for (const tc of list) {
+      if (usedTc.has(tc)) continue;
       const last = (tc.od && tc.od.last) || {};
       const inHouse = tc.lab === 'inhouse' || Boolean(last.labIn);
       const name = String(last.lab || (backup.labsById[tc.lab] || {}).name || '').trim();
@@ -101,13 +116,12 @@ async function planImport(backup, od, { has = () => false, progress = () => {} }
   }
   // Best pairs first; each tracker case and each Open Dental case is used once.
   pairs.sort((a, b) => b.sc - a.sc);
-  const usedTc = new Set(); const usedRow = new Set(); const matched = [];
   for (const p of pairs) {
     if (usedTc.has(p.tc) || usedRow.has(Number(p.row.LabCaseNum))) continue;
     const rival = pairs.find((q) => q !== p && q.tc === p.tc && q.sc === p.sc && !usedRow.has(Number(q.row.LabCaseNum)));
     if (rival) continue; // two equally good Open Dental cases: leave it for a person to pick
     usedTc.add(p.tc); usedRow.add(Number(p.row.LabCaseNum));
-    matched.push({ tc: p.tc, labCaseNum: Number(p.row.LabCaseNum), already: has(Number(p.row.LabCaseNum)) });
+    matched.push({ tc: p.tc, labCaseNum: Number(p.row.LabCaseNum), already: has(Number(p.row.LabCaseNum)), by: 'dates' });
   }
   const unmatched = backup.cases.filter((tc) => !usedTc.has(tc));
   const open = unmatched.filter((tc) => !CLOSED.has(tc.state));
@@ -115,6 +129,7 @@ async function planImport(backup, od, { has = () => false, progress = () => {} }
     matched,
     needsMatch: open.map((tc) => ({ tc, why: Number(tc.patNum) > 0 ? 'No matching lab case in Open Dental' : 'No Open Dental patient number' })),
     leftBehind: unmatched.length - open.length,
+    keys: map ? 'used' : keyed.length ? 'not_available' : 'none',
     total: backup.cases.length,
     settings: backup.settings,
   };

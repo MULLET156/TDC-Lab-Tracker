@@ -73,6 +73,9 @@ function dayLabel(day, today) {
   return d.toLocaleDateString('en-US', day.slice(0, 4) === today.slice(0, 4) ? { month: 'short', day: 'numeric', timeZone: 'UTC' } : { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 }
 
+/** The seat appointment is within a week and the case isn't back: call the lab. */
+const seatRisk = (c, today) => Boolean(!c.received && c.seat && !c.seatDone && c.seat.slice(0, 10) <= addDays(today, 7));
+
 /** The three tiles (CONTRACT §5), from the open cases. */
 function tileFor(id, cases, today) {
   const week = addDays(today, 6);
@@ -90,7 +93,7 @@ function tileFor(id, cases, today) {
     label = (c) => `${c.patient} · ${c.lab || 'Lab'} · was due ${dayLabel(c.due, today)}`;
   } else {
     title = 'Received, not checked';
-    pick = cases.filter((c) => c.received);
+    pick = cases.filter((c) => c.received && !c.checked);
     status = pick.length ? 'warn' : 'ok';
     label = (c) => `${c.patient} · ${c.lab || 'Lab'}${c.seat ? ` · seat ${dayLabel(c.seat.slice(0, 10), today)}` : ''}`;
   }
@@ -157,16 +160,17 @@ function boardPage(who, cases, today, store) {
   const late = cases.filter((c) => !c.received && c.due && c.due < today);
   const groups = [
     { name: 'Late', status: 'alert', list: late },
-    { name: 'Received, not checked', status: 'ok', list: cases.filter((c) => c.received) },
+    { name: 'Received, not checked', status: 'warn', list: cases.filter((c) => c.received && !c.checked) },
+    { name: 'Ready to deliver', status: 'ok', list: cases.filter((c) => c.checked) },
     { name: 'At the lab', status: 'info', list: cases.filter((c) => c.sent && !c.received && !late.includes(c)) },
     { name: 'Not sent yet', status: 'new', list: cases.filter((c) => !c.sent && !c.received && !late.includes(c)) },
   ];
-  const row = (c) => `<a class="tdc-row" data-status="${c.received ? 'ok' : late.includes(c) ? 'alert' : c.sent ? 'info' : 'new'}" href="${esc(who.base)}/case/${c.labCaseNum}">
+  const row = (c) => `<a class="tdc-row" data-status="${c.checked ? 'ok' : c.received ? 'warn' : late.includes(c) ? 'alert' : c.sent ? 'info' : 'new'}" href="${esc(who.base)}/case/${c.labCaseNum}">
 <div class="tdc-row-main"><p class="tdc-row-title">${esc(c.patient)}</p>
-<div class="tdc-row-chips">${rowChips(c, store.getCase(c.labCaseNum), settings)}${c.seatRisk ? '<span class="tdc-chip tdc-chip-911">911</span>' : ''}</div></div>
+<div class="tdc-row-chips">${rowChips(c, store.getCase(c.labCaseNum), settings)}${seatRisk(c, today) ? '<span class="tdc-chip tdc-chip-911">911</span>' : ''}</div></div>
 <div class="tdc-row-side">${c.due ? `<div${late.includes(c) ? ' class="tdc-urgent"' : ''}>Due ${esc(dayLabel(c.due, today))}</div>` : ''}${c.seat ? `<div>Seat ${esc(dayLabel(c.seat.slice(0, 10), today))}</div>` : ''}</div></a>`;
   const body = groups.filter((g) => g.list.length).map((g) => `<h3 class="tdc-gh" data-status="${g.status}"><span>${g.name}</span><span class="tdc-gcount">${g.list.length}</span></h3>${g.list.map(row).join('')}`).join('');
-  return page(who, 'Cases', `<header class="tdc-pagehead"><h2><span data-icon="list"></span>Open cases</h2><span class="tdc-count">${cases.length} open</span><p class="tdc-help">Lab cases in Open Dental that aren't checked yet.</p></header>
+  return page(who, 'Cases', `<header class="tdc-pagehead"><h2><span data-icon="list"></span>Open cases</h2><span class="tdc-count">${cases.filter((c) => !c.checked).length} open</span><p class="tdc-help">Lab cases in Open Dental that aren't delivered yet. Checked cases stay under Ready to deliver until their seat appointment is done.</p></header>
 ${cases.length ? `<section class="tdc-list" aria-label="Cases">${body}</section>` : '<div class="tdc-empty"><p>No open lab cases</p>Lab cases you add in Open Dental show up here.</div>'}`);
 }
 
@@ -341,6 +345,7 @@ ${p.needsMatch.length ? `<p>${p.needsMatch.length} open cases had no match in Op
 <section class="tdc-card"><dl class="tdc-details">
 <div><dt>Cases in the file</dt><dd>${p.total}</dd></div>
 <div><dt>Matched to an Open Dental lab case</dt><dd><strong>${p.matched.length}</strong>${already ? ` (${already} already have tracker fields here)` : ''}</dd></div>
+<div><dt>How they were matched</dt><dd>${p.keys === 'used' ? `${p.matched.filter((m) => m.by === 'key').length} by the Open Dental sync's own key, ${p.matched.filter((m) => m.by !== 'key').length} by patient, lab and dates` : p.keys === 'not_available' ? 'By patient, lab and dates. (The gateway can\'t read the old sync\'s keys: it needs LAB_SYNC_SECRET, see the Connector\'s docs/lab-tracker-sync.md.)' : 'By patient, lab and dates'}</dd></div>
 <div><dt>Open cases with no match</dt><dd>${p.needsMatch.length}</dd></div>
 <div><dt>Delivered or cancelled with no match</dt><dd>${p.leftBehind} (stay on Hostinger)</dd></div>
 <div><dt>Case types and lists</dt><dd>${p.settings.types ? `${p.settings.types.length} case types, with their steps and lists` : 'None in the file (the standard list stays)'}</dd></div>

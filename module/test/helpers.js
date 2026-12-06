@@ -19,7 +19,13 @@ const Z = '0001-01-01 00:00:00';
 
 // Invented people only.
 function fakeRows(name) {
-  if (name !== 'lab_cases_open') return null;
+  if (name === 'lab_cases_for_sync') {
+    // The report's own columns (opendental-claude core/reports.js).
+    return baseRows().map((r) => ({ LabCaseNum: r.LabCaseNum, PatNum: r.PatNum, FirstInitial: r.FName[0], LastName: r.LName, LaboratoryNum: r.Lab === 'In-house' ? 2 : 1, Lab: r.Lab, Provider: 'DOC1', DateTimeCreated: r.DateTimeCreated, DateTimeSent: r.DateTimeSent, DateTimeDue: r.DateTimeDue, DateTimeRecd: r.DateTimeRecd, DateTimeChecked: r.DateTimeChecked || Z, AptNum: r.AptNum, SeatAppt: r.SeatAppt, SeatStatus: r.AptStatus }));
+  }
+  return null;
+}
+function baseRows() {
   return [
     // late: due Nov 13, not received
     { LabCaseNum: 701, PatNum: 9001, LName: 'Sampleton', FName: 'Bea', Lab: 'Smile Lab', ProvNum: 1, DateTimeCreated: '2026-11-02 09:00:00', DateTimeSent: '2026-11-03 10:00:00', DateTimeDue: '2026-11-13 00:00:00', DateTimeRecd: Z, AptNum: 501, SeatAppt: '2026-11-17 09:00:00', AptStatus: 1, Status: 'at_lab', Overdue: 1, SeatRisk: 1 },
@@ -29,16 +35,20 @@ function fakeRows(name) {
     { LabCaseNum: 703, PatNum: 9003, LName: 'Mockford', FName: 'Cy', Lab: 'In-house', ProvNum: 1, DateTimeCreated: '2026-11-09 09:00:00', DateTimeSent: '2026-11-09 10:00:00', DateTimeDue: '2026-11-14 00:00:00', DateTimeRecd: '2026-11-14 15:00:00', AptNum: 503, SeatAppt: '2026-11-18 10:00:00', AptStatus: 1, Status: 'received_not_checked', Overdue: 0, SeatRisk: 0 },
     // not sent, no due date
     { LabCaseNum: 704, PatNum: 9004, LName: 'Dummer', FName: 'Di', Lab: 'Smile Lab', ProvNum: 2, DateTimeCreated: '2026-11-16 08:00:00', DateTimeSent: Z, DateTimeDue: Z, DateTimeRecd: Z, AptNum: 0, SeatAppt: null, AptStatus: null, Status: 'not_sent', Overdue: 0, SeatRisk: 0 },
+    // checked, seat appointment still to come: Ready to deliver
+    { LabCaseNum: 705, PatNum: 9005, LName: 'Placeholder', FName: 'Pia', Lab: 'Smile Lab', ProvNum: 1, DateTimeCreated: '2026-11-01 09:00:00', DateTimeSent: '2026-11-02 10:00:00', DateTimeDue: '2026-11-10 00:00:00', DateTimeRecd: '2026-11-10 12:00:00', DateTimeChecked: '2026-11-11 08:00:00', AptNum: 505, SeatAppt: '2026-11-20 09:00:00', AptStatus: 1 },
+    // checked and seated: delivered, not on the board
+    { LabCaseNum: 706, PatNum: 9006, LName: 'Gone', FName: 'Gus', Lab: 'Smile Lab', ProvNum: 1, DateTimeCreated: '2026-10-01 09:00:00', DateTimeSent: '2026-10-02 10:00:00', DateTimeDue: '2026-10-10 00:00:00', DateTimeRecd: '2026-10-10 12:00:00', DateTimeChecked: '2026-10-11 08:00:00', AptNum: 506, SeatAppt: '2026-10-15 09:00:00', AptStatus: 2 },
   ];
 }
 
 // The same invented cases as API records (labcases/{n}) plus their patients, labs, providers, appointments.
 function fakeApi() {
   const cases = {};
-  for (const r of fakeRows('lab_cases_open')) {
-    cases[r.LabCaseNum] = { LabCaseNum: r.LabCaseNum, PatNum: r.PatNum, LaboratoryNum: r.Lab === 'In-house' ? 2 : 1, ProvNum: r.ProvNum, AptNum: r.AptNum, PlannedAptNum: 0, DateTimeCreated: r.DateTimeCreated, DateTimeSent: r.DateTimeSent, DateTimeDue: r.DateTimeDue, DateTimeRecd: r.DateTimeRecd, DateTimeChecked: Z, Instructions: r.LabCaseNum === 701 ? 'Zirconia crown #3, shade A2' : '' };
+  for (const r of baseRows()) {
+    cases[r.LabCaseNum] = { LabCaseNum: r.LabCaseNum, PatNum: r.PatNum, LaboratoryNum: r.Lab === 'In-house' ? 2 : 1, ProvNum: r.ProvNum, AptNum: r.AptNum, PlannedAptNum: 0, DateTimeCreated: r.DateTimeCreated, DateTimeSent: r.DateTimeSent, DateTimeDue: r.DateTimeDue, DateTimeRecd: r.DateTimeRecd, DateTimeChecked: r.DateTimeChecked || Z, Instructions: r.LabCaseNum === 701 ? 'Zirconia crown #3, shade A2' : '' };
   }
-  const patients = Object.fromEntries(fakeRows('lab_cases_open').map((r) => [r.PatNum, { PatNum: r.PatNum, LName: r.LName, FName: r.FName, Preferred: '', Birthdate: '1970-01-01' }]));
+  const patients = Object.fromEntries(baseRows().map((r) => [r.PatNum, { PatNum: r.PatNum, LName: r.LName, FName: r.FName, Preferred: '', Birthdate: '1970-01-01' }]));
   return {
     cases,
     patients,
@@ -78,6 +88,12 @@ function startFakeGateway({ opendental = 'demo' } = {}) {
         if (req.method === 'GET' && od[1] === '/labcases') return send(200, Object.values(api.cases).filter((c) => String(c.PatNum) === url.searchParams.get('PatNum')));
         if (req.method === 'GET' && od[1] === '/providers') return send(200, api.providers);
         return send(403, { error: { message: 'not allowed' } });
+      }
+      if (url.pathname === '/v1/actions/lab_sync_keys') {
+        const keys = (JSON.parse(body || '{}').keys) || [];
+        calls.push({ action: 'lab_sync_keys', count: keys.length });
+        if (!server.syncKeys) return send(503, { error: { code: 'not_configured', message: 'LAB_SYNC_SECRET is not set on this gateway.' } });
+        return send(200, { action: 'lab_sync_keys', matches: keys.filter((k) => server.syncKeys[k]).map((k) => ({ key: k, labCaseNum: server.syncKeys[k] })), unmatched: keys.filter((k) => !server.syncKeys[k]).length });
       }
       const m = url.pathname.match(/^\/v1\/reports\/([a-z0-9_]+)$/);
       if (!m) return send(403, { error: { message: 'not allowed' } });
