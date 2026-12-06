@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { verifyTdcRequest, hasRole, officeFromHeaders } = require('./tdc-verify');
 const X = require('./extras');
+const { odDay } = require('./data');
 const IMP = require('./importer');
 const { readMultipart } = require('./multipart');
 const SET = require('./settings-edit');
@@ -152,6 +153,7 @@ function rowChips(c, e, settings, today) {
     e.rush ? '<span class="tdc-chip" data-status="warn">Rush</span>' : '',
     e.remake ? '<span class="tdc-chip" data-status="warn">Remake</span>' : '',
     e.hold ? '<span class="tdc-chip" data-status="warn">On hold</span>' : '',
+    e.links && e.links.length ? '<span class="tdc-chip">Linked</span>' : '',
     seatRisk(c, today) ? '<span class="tdc-chip tdc-chip-911">911</span>' : '',
   ].join('');
 }
@@ -341,6 +343,17 @@ ${list.length ? `<ul class="lab-photos">${list.map((ph, i) => `<li><a href="${b}
 <div class="tdc-btn-row"><button class="tdc-btn" type="submit">Add photo</button></div></form></section>`;
 }
 
+function linksCard(who, c, e, others, settings, today) {
+  const b = esc(who.base);
+  const linked = (e.links || []).map((n) => others.find((o) => o.labCaseNum === n) || { labCaseNum: n, missing: true });
+  const free = others.filter((o) => o.labCaseNum !== c.labCaseNum && !(e.links || []).includes(o.labCaseNum));
+  const line = (o) => (o.missing ? `Case ${o.labCaseNum}` : [o.type || 'No case type', o.lab, o.created ? `made ${dayLabel(o.created, today)}` : ''].filter(Boolean).join(' · '));
+  return `<section class="tdc-card"><h3>Linked cases</h3>
+${linked.length ? `<ul class="lab-links">${linked.map((o) => `<li><a href="${b}/case/${o.labCaseNum}">${esc(line(o))}</a><form method="post" action="${b}/case/${c.labCaseNum}/link"><input type="hidden" name="other" value="${o.labCaseNum}"><input type="hidden" name="on" value="0"><button class="tdc-btn" type="submit">Unlink</button></form></li>`).join('')}</ul>` : '<p class="tdc-help">Cases that belong together, like a crown and its abutment, or upper and lower.</p>'}
+${free.length ? `<form class="tdc-form lab-linkadd" method="post" action="${b}/case/${c.labCaseNum}/link"><input type="hidden" name="on" value="1"><div class="tdc-field"><label for="lab-link">Link another of this patient's cases</label><select id="lab-link" name="other" required><option value="">Choose…</option>${free.map((o) => `<option value="${o.labCaseNum}">${esc(line(o))}</option>`).join('')}</select></div><div class="tdc-btn-row"><button class="tdc-btn" type="submit">Link</button></div></form>` : ''}
+</section>`;
+}
+
 function historyCard(e, tz) {
   if (!e.log || !e.log.length) return '';
   return `<section class="tdc-card"><h3>History</h3><ul class="lab-history">${e.log.slice(-20).reverse().map((h) => `<li><small class="tdc-help">${esc(fmtStamp(h.at, tz))} · ${esc(h.by || '')}</small> ${esc(h.what)}</li>`).join('')}</ul></section>`;
@@ -375,7 +388,7 @@ ${row('Checked', esc(when(c.checked, today)))}
 </dl>
 ${c.instructions ? `<h4>Instructions</h4><p class="lab-instructions">${esc(c.instructions)}</p>` : ''}
 </section>
-${extra.e ? detailsCard(who, c, extra.e, extra.settings, extra.inHouse) + checklistCard(who, c, extra.e, extra.tz, extra.inHouse) + commsCard(who, c, extra.e, extra.tz) + photosCard(who, c, extra.photos || [], extra.tz) + historyCard(extra.e, extra.tz) : ''}`);
+${extra.e ? detailsCard(who, c, extra.e, extra.settings, extra.inHouse) + checklistCard(who, c, extra.e, extra.tz, extra.inHouse) + commsCard(who, c, extra.e, extra.tz) + linksCard(who, c, extra.e, extra.others || [], extra.settings, today) + photosCard(who, c, extra.photos || [], extra.tz) + historyCard(extra.e, extra.tz) : ''}`);
 }
 
 /** A seat appointment that can take the "ready to deliver" note: linked, Scheduled, not past. */
@@ -790,9 +803,12 @@ function createApp({ secret, data, store, photos, log = (l) => console.log(l), n
         const replace = form.get('replace') === 'on';
         const at = now().getTime(); const by = who.name || who.user;
         let saved = 0; let skipped = 0;
+        const toNum = new Map(job.plan.matched.filter((m) => m.tc.id).map((m) => [String(m.tc.id), m.labCaseNum]));
         for (const m of job.plan.matched) {
           if (m.already && !replace) { skipped++; continue; }
-          store.updateCase(m.labCaseNum, () => IMP.extrasFrom(m.tc, { by, at }));
+          // Linked cases come along when both sides were matched.
+          const links = (Array.isArray(m.tc.links) ? m.tc.links : []).map((id) => toNum.get(String(id))).filter((n) => n && n !== m.labCaseNum);
+          store.updateCase(m.labCaseNum, () => ({ ...IMP.extrasFrom(m.tc, { by, at }), ...(links.length ? { links: [...new Set(links)] } : {}) }));
           saved++;
         }
         const imported = job.plan.settings;
@@ -809,7 +825,7 @@ function createApp({ secret, data, store, photos, log = (l) => console.log(l), n
       return send(res, 404, page(who, 'Not found', '<div class="tdc-card"><h1>Not found</h1></div>'));
     }
 
-    const cm = /^\/case\/([1-9][0-9]{0,9})(?:\/(step|details|check|comm|note|photos|label|slip)|\/photo\/([0-9a-f]{16})(\/delete)?)?$/.exec(p);
+    const cm = /^\/case\/([1-9][0-9]{0,9})(?:\/(step|details|check|comm|note|photos|label|slip|link)|\/photo\/([0-9a-f]{16})(\/delete)?)?$/.exec(p);
     if (cm) {
       const num = Number(cm[1]);
       const action = cm[3] ? (cm[4] ? 'photodel' : 'photo') : cm[2] || '';
@@ -821,7 +837,18 @@ function createApp({ secret, data, store, photos, log = (l) => console.log(l), n
         const inHouse = X.isInHouse(c.lab, settings);
         return { e: X.view(store.getCase(c.labCaseNum), settings, inHouse), settings, inHouse, tz, photos: photos.list(c.labCaseNum) };
       };
-      const show = (status, c, flash) => send(res, status, casePage(who, c, today, flash, extraFor(c)));
+      // This patient's other lab cases, for Linked cases (one Open Dental read; empty if it fails).
+      const othersOf = async (c) => {
+        try {
+          const [rows, labs] = await Promise.all([data.labCasesFor(c.patNum), data.labs()]);
+          const labName = new Map(labs.map((l) => [Number(l.LaboratoryNum), String(l.Description || '')]));
+          return rows.map((r) => {
+            const t = X.typeOf(settings, (store.getCase(r.LabCaseNum) || {}).type);
+            return { labCaseNum: Number(r.LabCaseNum), lab: labName.get(Number(r.LaboratoryNum)) || '', created: odDay(r.DateTimeCreated), type: t ? t.name : '' };
+          });
+        } catch (e) { if (e && (e.code === 'off' || e.code === 'paused')) throw e; return []; }
+      };
+      const show = async (status, c, flash) => send(res, status, casePage(who, c, today, flash, { ...extraFor(c), others: await othersOf(c) }));
       const back = (what) => { res.writeHead(303, { Location: `/case/${num}?saved=${what}`, 'Cache-Control': 'no-store' }); return res.end(); };
       const ctx = (c) => ({ settings, inHouse: X.isInHouse(c.lab, settings), by: who.name || who.user, at: now().getTime() });
       // The seat appointment note: 'added', 'there' (already had it) or 'failed'. Never throws.
@@ -874,7 +901,7 @@ function createApp({ secret, data, store, photos, log = (l) => console.log(l), n
           const c = await data.caseDetail(num);
           if (!c) return notFound();
           const done = STEPS.find((x) => x.step === url.searchParams.get('done'));
-          const saved = { details: 'Details saved.', check: 'Checklist saved.', comm: 'Message added.', new: 'Case made in Open Dental.', photo: 'Photo added.', photodel: 'Photo deleted.' }[url.searchParams.get('saved')];
+          const saved = { details: 'Details saved.', check: 'Checklist saved.', comm: 'Message added.', new: 'Case made in Open Dental.', photo: 'Photo added.', photodel: 'Photo deleted.', link: 'Cases linked.', unlink: 'Cases unlinked.' }[url.searchParams.get('saved')];
           const nr = url.searchParams.get('note');
           const noteMsg = { added: ' The seat appointment\'s note now says it\'s ready to deliver.', there: ' The seat appointment\'s note already said it was ready.', failed: '' }[nr] ?? '';
           if (nr === 'failed') return show(200, c, { status: 'warn', html: `<strong>${done ? 'Saved in Open Dental, but the appointment note was not added.' : 'The appointment note was not added.'}</strong>${done ? esc(done.done) + ' ' : ''}Try "Add the ready note" below, or add it in Open Dental.` });
@@ -912,6 +939,24 @@ function createApp({ secret, data, store, photos, log = (l) => console.log(l), n
           const form = await readForm(req, action === 'details' || action === 'comm' ? 16384 : 4096);
           const c = await data.caseDetail(num);
           if (!c) return notFound();
+
+          if (action === 'link') {
+            const other = Number(form.get('other'));
+            const on = form.get('on') === '1';
+            const mine = await othersOf(c);
+            if (on && (!mine.some((o) => o.labCaseNum === other) || other === num)) return show(400, c, { status: 'warn', html: '<strong>Not linked.</strong>Pick another lab case of this patient.' });
+            const by = who.name || who.user; const at = now().getTime();
+            const flip = (a, bNum) => store.updateCase(a, (cur) => {
+              const l = (cur.links || []).filter((x) => x !== bNum);
+              if (on) l.push(bNum);
+              return { ...cur, links: l.length ? l : undefined, log: [...(cur.log || []), { at, by, what: `${on ? 'Linked to' : 'Unlinked from'} case ${bNum}` }].slice(-200) };
+            });
+            flip(num, other);
+            // Two-way, like the Hostinger app; the other side only if it's still this patient's case.
+            if (mine.some((o) => o.labCaseNum === other)) flip(other, num);
+            log(JSON.stringify({ time: new Date().toISOString(), event: on ? 'linked' : 'unlinked', case: num }));
+            return back(on ? 'link' : 'unlink');
+          }
 
           if (action === 'note') {
             if (!c.checked || !noteAppt(c, today)) return show(409, c, { status: 'warn', html: '<strong>Not added.</strong>The case must be checked and linked to a scheduled seat appointment that hasn\'t happened yet.' });

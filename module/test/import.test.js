@@ -23,7 +23,7 @@ function backup() {
       // synced from Open Dental (701): matches on patient + lab + sent/due dates
       { id: 'od-aaaaaaaaaaaaaaaaaaaaaaaa', patient: 'Sampleton, Bea', patNum: 9001, chart: 'C1', dob: '1960-02-02', lab: 'abc', type: 'crown', teeth: [3], fields: { shade: 'A2' }, notes: 'Fake note one', steps: [{ l: 'Rx & scans sent to lab', done: true, by: 'JT', at: T0 }], comms: [{ at: T0, by: 'JT', text: 'Lab says Friday' }], state: 'open', createdAt: T0, od: { last: { lab: 'Smile Lab', sent: '2026-11-03', due: '2026-11-13', received: '', checked: '', patnum: 9001 } } },
       // made in the tracker, in-house (703)
-      { id: 'x1', patient: 'Mockford, Cy', patNum: 9003, lab: 'inhouse', type: 'crown', rush: true, steps: [{ l: 'Scan', done: true, by: 'JT', at: T0 }, { l: 'Mill', done: false }], state: 'open', createdAt: new Date('2026-11-09T17:00:00Z').getTime(), sentAt: '2026-11-09' },
+      { id: 'x1', patient: 'Mockford, Cy', patNum: 9003, lab: 'inhouse', type: 'crown', rush: true, links: ['x3', 'od-aaaaaaaaaaaaaaaaaaaaaaaa'], steps: [{ l: 'Scan', done: true, by: 'JT', at: T0 }, { l: 'Mill', done: false }], state: 'open', createdAt: new Date('2026-11-09T17:00:00Z').getTime(), sentAt: '2026-11-09' },
       // open, no patient number
       { id: 'x2', patient: 'Nobody, Ned', lab: 'abc', state: 'open', due: '2026-11-20' },
       // open, patient in Open Dental but no lab case
@@ -85,6 +85,7 @@ test('import: tracker fields saved under the LabCaseNum, no names, logins or bir
   assert.strictEqual(a.log.at(-1).what, 'Imported from the Hostinger app');
   assert.strictEqual(mod.store.getCase(703).rush, true);
   assert.strictEqual(mod.store.getCase(703).steps[0].by, 'JT');
+  assert.deepStrictEqual(mod.store.getCase(703).links, [701]); // x3 wasn't matched
   const file = fs.readFileSync(path.join(mod.dir, 'lab.json'), 'utf8');
   assert.doesNotMatch(file, /Sampleton|Mockford|1960-02-02|hunter2|"chart"|"dob"|"patient"/);
   // the office's case types and lists came along; Open Dental's own steps were left out
