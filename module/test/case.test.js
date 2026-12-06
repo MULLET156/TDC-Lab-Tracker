@@ -83,7 +83,8 @@ test('checked: the case shows ready to deliver', async () => {
   await call(mod.port, 'POST', '/case/703/step', { form: { step: 'checked', confirm: 'yes' } });
   const page = await call(mod.port, 'GET', '/case/703');
   assert.match(page.text, /Ready to deliver/);
-  assert.doesNotMatch(page.text, /<form class="lab-step"/);
+  assert.doesNotMatch(page.text, /name="step"/);
+  assert.match(page.text, /Add the ready note to the seat appointment/);
 });
 
 test('unknown step, big bodies, and a role that may not see cases', async () => {
@@ -142,4 +143,39 @@ test('board: status tiles count and filter, as in the Hostinger app', async () =
   r = await call(mod.port, 'GET', '/?t=hold');
   assert.match(r.text, /aria-label="On hold: 1"/);
   assert.match(r.text, /D\. Dummer[\s\S]*?data-status="warn">On hold</);
+});
+
+test('checked: the confirm offers the seat appointment note, and it is added through the gateway', async () => {
+  let r = await call(mod.port, 'POST', '/case/703/step', { form: { step: 'checked' } });
+  assert.match(r.text, /name="note" checked> Also add &quot;Lab case ready to deliver&quot; to the seat appointment&#39;s note|name="note" checked> Also add "Lab case ready to deliver"/);
+  r = await call(mod.port, 'POST', '/case/703/step', { form: { step: 'checked', confirm: 'yes', note: 'on' } });
+  assert.strictEqual(r.headers.location, '/case/703?done=checked&note=added');
+  const a = gw.calls.find((c) => c.action === 'lab_ready_note');
+  assert.deepStrictEqual(a.body, { PatNum: 9003, AptNum: 503, LabCaseNum: 703 });
+  const page = await call(mod.port, 'GET', r.headers.location);
+  assert.match(page.text, /now says it&#39;s ready to deliver/);
+  // the button adds it again only once ("already said")
+  r = await call(mod.port, 'POST', '/case/703/note', { form: {} });
+  assert.strictEqual(r.headers.location, '/case/703?note=there');
+});
+
+test('checked without the note box: no appointment note', async () => {
+  await call(mod.port, 'POST', '/case/703/step', { form: { step: 'checked', confirm: 'yes' } });
+  assert.ok(!gw.calls.some((c) => c.action === 'lab_ready_note'));
+});
+
+test('the note failing does not undo the checked step, and says so', async () => {
+  gw.noteFails = true;
+  const r = await call(mod.port, 'POST', '/case/703/step', { form: { step: 'checked', confirm: 'yes', note: 'on' } });
+  assert.strictEqual(r.headers.location, '/case/703?done=checked&note=failed');
+  const page = await call(mod.port, 'GET', r.headers.location);
+  assert.match(page.text, /the appointment note was not added/);
+  assert.match(page.text, /Add the ready note to the seat appointment/);
+  assert.ok(mod.logs.some((l) => /"event":"ready_note_failed"/.test(l)));
+});
+
+test('no note offered without a scheduled seat appointment', async () => {
+  // 705 is already checked and its appointment is scheduled: the button shows; 704 has none
+  const r = await call(mod.port, 'POST', '/case/704/note', { form: {} });
+  assert.strictEqual(r.status, 409);
 });

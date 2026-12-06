@@ -343,7 +343,7 @@ function casePage(who, c, today, flash, extra = {}) {
 <input type="hidden" name="step" value="${cur.step}">
 <button class="tdc-btn tdc-btn-primary" type="submit">${esc(cur.button)}</button>
 <p class="tdc-help">You'll be asked to confirm. It's saved in Open Dental with today's date and time.</p>
-</form>` : `<div class="tdc-callout" data-status="ok" role="status"><span data-icon="check"></span><div><strong>Ready to deliver.</strong>Checked ${esc(when(c.checked, today))}.</div></div>`;
+</form>` : `<div class="tdc-callout" data-status="ok" role="status"><span data-icon="check"></span><div><strong>Ready to deliver.</strong>Checked ${esc(when(c.checked, today))}.</div></div>${noteAppt(c, today) ? `<form class="lab-step" method="post" action="${b}/case/${c.labCaseNum}/note"><button class="tdc-btn" type="submit">Add the ready note to the seat appointment</button><p class="tdc-help">Adds "Lab case ready to deliver" to the appointment's note in Open Dental, once.</p></form>` : ''}`;
   return page(who, c.patient, `${flash ? `<div class="tdc-callout" data-status="${flash.status}" role="status"><span data-icon="${flash.status === 'ok' ? 'check' : 'alert'}"></span><div>${flash.html}</div></div>` : ''}
 <header class="tdc-pagehead"><h2><span data-icon="flask"></span>${esc(c.patient)}</h2>${late ? '<span class="tdc-badge-alert">Late</span>' : ''}<p class="tdc-help">${esc(c.lab || 'Lab case')}${c.doctor ? ' · ' + esc(c.doctor) : ''}</p></header>
 <section class="tdc-card">
@@ -366,13 +366,19 @@ ${c.instructions ? `<h4>Instructions</h4><p class="lab-instructions">${esc(c.ins
 ${extra.e ? detailsCard(who, c, extra.e, extra.settings, extra.inHouse) + checklistCard(who, c, extra.e, extra.tz, extra.inHouse) + commsCard(who, c, extra.e, extra.tz) + historyCard(extra.e, extra.tz) : ''}`);
 }
 
+/** A seat appointment that can take the "ready to deliver" note: linked, Scheduled, not past. */
+const noteAppt = (c, today) => Boolean(c.aptNum && c.seat && c.seatStatus === 'Scheduled' && c.seat.slice(0, 10) >= today);
+
 function confirmPage(who, c, s, today) {
   const b = esc(who.base);
+  const note = s.step === 'checked' && noteAppt(c, today)
+    ? `<label class="tdc-check"><input type="checkbox" name="note" checked> Also add "Lab case ready to deliver" to the seat appointment's note (${esc(dayLabel(c.seat.slice(0, 10), today))}, ${esc(timeLabel(c.seat))})</label>` : '';
   return page(who, 'Confirm', `<section class="tdc-card tdc-dialog lab-confirm" role="alertdialog" aria-labelledby="lab-confirm-title">
 <h2 id="lab-confirm-title" class="tdc-dtitle">${esc(s.button)}?</h2>
 <p>${esc(c.patient)} · ${esc(c.lab || 'Lab case')}. Open Dental will show it ${esc(s.name.toLowerCase())} ${esc(dayLabel(today, today))}, now.</p>
 <form method="post" action="${b}/case/${c.labCaseNum}/step">
 <input type="hidden" name="step" value="${s.step}"><input type="hidden" name="confirm" value="yes">
+${note}
 <div class="tdc-btn-row"><button class="tdc-btn tdc-btn-primary" type="submit">Yes, ${esc(s.button.charAt(0).toLowerCase() + s.button.slice(1))}</button>
 <a class="tdc-btn" href="${b}/case/${c.labCaseNum}">Cancel</a></div>
 </form></section>`);
@@ -649,7 +655,7 @@ function createApp({ secret, data, store, log = (l) => console.log(l), now = () 
       return send(res, 404, page(who, 'Not found', '<div class="tdc-card"><h1>Not found</h1></div>'));
     }
 
-    const cm = /^\/case\/([1-9][0-9]{0,9})(?:\/(step|details|check|comm))?$/.exec(p);
+    const cm = /^\/case\/([1-9][0-9]{0,9})(?:\/(step|details|check|comm|note))?$/.exec(p);
     if (cm) {
       const num = Number(cm[1]);
       const action = cm[2] || '';
@@ -663,18 +669,41 @@ function createApp({ secret, data, store, log = (l) => console.log(l), now = () 
       const show = (status, c, flash) => send(res, status, casePage(who, c, today, flash, extraFor(c)));
       const back = (what) => { res.writeHead(303, { Location: `/case/${num}?saved=${what}`, 'Cache-Control': 'no-store' }); return res.end(); };
       const ctx = (c) => ({ settings, inHouse: X.isInHouse(c.lab, settings), by: who.name || who.user, at: now().getTime() });
+      // The seat appointment note: 'added', 'there' (already had it) or 'failed'. Never throws.
+      const addNote = async (c) => {
+        try {
+          const r = await data.readyNote(num, c.patNum, c.aptNum);
+          log(JSON.stringify({ time: new Date().toISOString(), event: 'ready_note', case: num, added: r.added }));
+          return r.added ? 'added' : 'there';
+        } catch (e) {
+          if (e && (e.code === 'off' || e.code === 'paused')) throw e;
+          log(JSON.stringify({ time: new Date().toISOString(), event: 'ready_note_failed', case: num, code: (e && e.code) || (e && e.status) || 'error' }));
+          return 'failed';
+        }
+      };
       try {
         if (!action && req.method === 'GET') {
           const c = await data.caseDetail(num);
           if (!c) return notFound();
           const done = STEPS.find((x) => x.step === url.searchParams.get('done'));
           const saved = { details: 'Details saved.', check: 'Checklist saved.', comm: 'Message added.', new: 'Case made in Open Dental.' }[url.searchParams.get('saved')];
-          return show(200, c, done ? { status: 'ok', html: `<strong>Saved in Open Dental.</strong>${esc(done.done)}` } : saved ? { status: 'ok', html: `<strong>${saved}</strong>` } : null);
+          const nr = url.searchParams.get('note');
+          const noteMsg = { added: ' The seat appointment\'s note now says it\'s ready to deliver.', there: ' The seat appointment\'s note already said it was ready.', failed: '' }[nr] ?? '';
+          if (nr === 'failed') return show(200, c, { status: 'warn', html: `<strong>${done ? 'Saved in Open Dental, but the appointment note was not added.' : 'The appointment note was not added.'}</strong>${done ? esc(done.done) + ' ' : ''}Try "Add the ready note" below, or add it in Open Dental.` });
+          if (!done && (nr === 'added' || nr === 'there')) return show(200, c, { status: 'ok', html: `<strong>Saved in Open Dental.</strong>${esc(noteMsg.trim())}` });
+          return show(200, c, done ? { status: 'ok', html: `<strong>Saved in Open Dental.</strong>${esc(done.done + noteMsg)}` } : saved ? { status: 'ok', html: `<strong>${saved}</strong>` } : null);
         }
         if (action && req.method === 'POST') {
           const form = await readForm(req, action === 'details' || action === 'comm' ? 16384 : 4096);
           const c = await data.caseDetail(num);
           if (!c) return notFound();
+
+          if (action === 'note') {
+            if (!c.checked || !noteAppt(c, today)) return show(409, c, { status: 'warn', html: '<strong>Not added.</strong>The case must be checked and linked to a scheduled seat appointment that hasn\'t happened yet.' });
+            const r = await addNote(c);
+            res.writeHead(303, { Location: `/case/${num}?note=${r}`, 'Cache-Control': 'no-store' });
+            return res.end();
+          }
 
           if (action === 'details' || action === 'check' || action === 'comm') {
             // The tracker's own fields: saved here (lib/store.js), not in Open Dental.
@@ -711,7 +740,9 @@ function createApp({ secret, data, store, log = (l) => console.log(l), now = () 
             return show(502, fresh || c, { status: 'alert', html: `<strong>Not saved in Open Dental.</strong>${esc((e && e.message) || 'Try again in a moment.')}` });
           }
           log(JSON.stringify({ time: new Date().toISOString(), event: 'step_saved', step: s.step, case: num }));
-          res.writeHead(303, { Location: `/case/${num}?done=${s.step}`, 'Cache-Control': 'no-store' });
+          let noteResult = '';
+          if (s.step === 'checked' && form.get('note') === 'on' && noteAppt(c, today)) noteResult = await addNote(c);
+          res.writeHead(303, { Location: `/case/${num}?done=${s.step}${noteResult ? `&note=${noteResult}` : ''}`, 'Cache-Control': 'no-store' });
           return res.end();
         }
       } catch (e) {

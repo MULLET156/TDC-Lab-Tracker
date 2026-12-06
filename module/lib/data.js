@@ -323,7 +323,20 @@ function createData({ gatewayUrl, gatewayKey, demoOnly, client, now = () => Date
     return num;
   }
 
-  return { checkNow, recheck, ready, setGatewayKey, isOff, openCases, caseDetail, setStep, labCasesFor, labs, syncKeys, searchPatients, patientName, upcomingAppointments, doctors, createCase, guard: () => ({ ...guard }) };
+  /**
+   * "Lab case ready to deliver (lab)" on the seat appointment's note, by the gateway's
+   * lab_ready_note action (it checks the case is Checked and linked to that Scheduled,
+   * future appointment of the patient, adds the line once and reads it back).
+   * Returns { added } ; throws when it was not done.
+   */
+  async function readyNote(num, patNum, aptNum) {
+    const o = await live();
+    const r = await o.action('lab_ready_note', { PatNum: Number(patNum), AptNum: Number(aptNum), LabCaseNum: Number(num) });
+    if (!r || !r.note) throw Object.assign(new Error('The gateway did not confirm the note.'), { code: 'not_applied' });
+    return { added: Boolean(r.note.added) };
+  }
+
+  return { checkNow, recheck, ready, setGatewayKey, isOff, openCases, caseDetail, setStep, readyNote, labCasesFor, labs, syncKeys, searchPatients, patientName, upcomingAppointments, doctors, createCase, guard: () => ({ ...guard }) };
 }
 
 module.exports = { createData, caseFromRow, shortName, odDay, odDateTime, doctorName };
