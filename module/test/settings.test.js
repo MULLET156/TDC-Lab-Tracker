@@ -63,3 +63,19 @@ test('the settings page lists the types and lists, and a link cannot plant a mes
   assert.match(r.text, /Default doctor/);
   assert.doesNotMatch(r.text, /hello/);
 });
+
+test('lab slip PDF with the office name, the case and its steps', async () => {
+  await save({ what: 'office', officeName: 'Example Dental' });
+  await call(mod.port, 'POST', '/case/703/details', { form: { type: 'crown', teeth: '3', f_shade: 'A2', rush: 'on', notes: 'Check contacts' } });
+  const r = await call(mod.port, 'GET', '/case/703/slip');
+  assert.strictEqual(r.status, 200);
+  assert.strictEqual(r.headers['content-type'], 'application/pdf');
+  assert.match(r.headers['content-disposition'], /filename="Lab slip 703 2026-11-16\.pdf"/); // no patient name in the file name
+  assert.match(r.text, /^%PDF-1\.4/);
+  assert.match(r.text, /\(Example Dental - Lab slip\)/);
+  assert.match(r.text, /\(Cy Mockford, Pt #9003\)/);
+  assert.match(r.text, /\(Crown \\\(CEREC\\\)\)/);
+  assert.match(r.text, /\(Scan \/ prep scan\)/);
+  assert.match(r.text, /%%EOF$/);
+  assert.match((await call(mod.port, 'GET', '/case/703')).text, /\/case\/703\/slip/);
+});
