@@ -59,3 +59,29 @@
   }
   input.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(apply, 120); });
 })();
+
+// Case label: draw each QR code for this site's address of the case, remember the printer
+// and size on this device, and print.
+(function () {
+  var KEY = 'tdc-lab-label';
+  var form = document.querySelector('form.lab-label-size');
+  if (form) {
+    var sel = form.querySelector('select');
+    var params = new URLSearchParams(location.search);
+    try {
+      if (params.get('size')) localStorage.setItem(KEY, params.get('size'));
+      else {
+        var saved = localStorage.getItem(KEY);
+        if (saved && /^[a-z0-9]{2,10}$/.test(saved) && saved !== sel.value && sel.querySelector('option[value="' + saved + '"]')) { params.set('size', saved); location.replace(location.pathname + '?' + params.toString()); return; }
+      }
+    } catch (e) { /* storage off */ }
+    sel.addEventListener('change', function () { form.submit(); });
+  }
+  if (window.TDCQR) {
+    document.querySelectorAll('[data-qr]').forEach(function (el) {
+      try { el.innerHTML = window.TDCQR.qrSvg(location.origin + el.getAttribute('data-qr'), { px: 100, label: 'QR code: opens this case' }); } catch (e) { /* no QR: the label still prints */ }
+    });
+  }
+  var btn = document.querySelector('.lab-print');
+  if (btn) btn.addEventListener('click', function () { window.print(); });
+})();
