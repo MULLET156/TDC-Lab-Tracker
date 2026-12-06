@@ -12,3 +12,16 @@
 .lab-check { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; text-align: left; }
 .lab-comms li, .lab-history li { padding: 6px 0; border-top: 1px solid var(--tdc-line); }
 .lab-comms p { margin: 2px 0 0; white-space: pre-wrap; }
+.tdc-groupby { justify-content: space-between; }
+.lab-groupby { display: flex; align-items: center; gap: 10px; }
+.lab-new-phone { display: none; }
+@media (max-width: 640px) {
+  .lab-new-phone { display: inline-flex; }
+  .lab-find > .tdc-btn { flex: 1 1 100%; }
+}
+.lab-groupby .tdc-seg button { white-space: nowrap; }
+@media (max-width: 640px) {
+  .lab-results .tdc-row { flex-wrap: nowrap; align-items: flex-start; }
+  .lab-results .tdc-row-main { flex: 1 1 auto; }
+  .lab-groupby .tdc-seg button { padding: 0 10px; }
+}

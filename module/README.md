@@ -6,13 +6,14 @@ The Lab Tracker as a **TDC Office module**: lab cases from Open Dental (through 
 - Node.js 20+ built-ins only. Open Dental only through the gateway, with this module's own key (`lab` preset).
 - Follows [CONTRACT.md](https://github.com/MULLET156/TDC-Office-Plan/blob/main/CONTRACT.md) and [DESIGN.md](https://github.com/MULLET156/TDC-Office-Plan/blob/main/DESIGN.md).
 
-## What it does so far (0.7.0)
+## What it does so far (0.8.0)
 
-- **Cases:** every lab case in Open Dental that isn't delivered, grouped as Late, Received not checked, Ready to deliver, At the lab, Not sent yet. A checked case stays under Ready to deliver until its seat appointment is complete (up to 30 days). 911 marks a case whose seat appointment is within a week and that isn't back. **Search** (patient, case type, teeth, notes, lab case #), a lab filter, and **Group by** Status · Case type · Lab (remembered on the device).
+- **Status tiles** as in the Hostinger app: Active · Sent out · Overdue (with the 911 count) · Ready to deliver · On hold. Tapping one filters the list; on phones they are the bottom tab bar.
+- **Cases:** every lab case in Open Dental that isn't delivered, grouped as Late, Received not checked, Ready to deliver, At the lab, Not sent yet. A checked case stays under Ready to deliver until its seat appointment is complete (up to 30 days). 911 marks a case whose seat appointment is within a week and that isn't back. **Search as you type** (patient, case type, teeth, notes, lab case #), a lab filter, and **Group by** Status · Case type · Lab (remembered on the device).
 - **Case page:** the case from Open Dental (lab and phone, doctor, dates, seat appointment, instructions) and its steps: **Sent → Received → Checked (ready to deliver)**. The next step is one button; it asks to confirm, saves in Open Dental with the office time, and reads the case back to make sure it took.
 - **Dashboard tiles:** Due back this week, Late, Received not checked.
 - **New case:** find the patient, choose who makes it (in-house first) and the doctor, the due date, the seat appointment (one of the patient's scheduled ones) and the lab instructions, plus the case type, teeth and Rush. After a confirm step the case is made **in Open Dental** (so it shows there and on the Daysheet) and read back; the tracker's fields are saved here.
-- **The tracker's own fields** on each case, kept in the module (not Open Dental): case type, teeth, shade, material and the type's other details, rush, remake, lab case #, tracking #, notes, lab messages and history. In-house cases get their case type's steps as a checklist (who checked each step and when); outside labs get the steps Open Dental doesn't keep. The board shows the case type, rush, teeth and checklist progress.
+- **The tracker's own fields** on each case, kept in the module (not Open Dental): case type, teeth, shade, material and the type's other details, rush, on hold, remake, lab case #, tracking #, notes, lab messages and history. In-house cases get their case type's steps as a checklist (who checked each step and when); outside labs get the steps Open Dental doesn't keep. Each row on the board shows the case type, teeth, lab, Rush / Remake / On hold, "Next: … · Last: …", and the checklist progress ("2/6 steps").
 - **Settings → Import from the Hostinger app** (owners and admins): choose the Hostinger app's *Full backup (.json)*. Each tracker case is matched to its Open Dental lab case: cases the old Open Dental sync made are looked up by their key through the gateway (when the gateway has `LAB_SYNC_SECRET`), the rest by patient number, lab and dates. You see the matches, the open cases with no match and what stays behind **before** anything is saved; then **Import** copies the tracker's own fields and the office's case types, steps and lists. Names, chart numbers, birth dates and lab website logins are not copied. Delete the backup file from your computer afterwards: it has patient names and the labs' website passwords.
 - Coming next: editing case types, steps and materials in Settings, photos, and the seat appointment note when a case is checked.
 
@@ -27,7 +28,7 @@ Before every merge: `npm test` here, and from the Dashboard folder `node scripts
 
 ## In the office (TrueNAS)
 
-It comes with the one-file install (`tdc-office.yaml`, see TDC-Office-Installer's INSTALL.md) as `tdc-lab`. Keys come from **Dashboard → Settings → Modules**; nobody edits a file. `truenas/compose.yaml` runs it on its own while it's being built. It updates itself at night from this repo's releases.
+It comes with the one-file install (`tdc-office.yaml`, see TDC-Office-Installer's INSTALL.md) as the part `lab`, added switched off: turn it on in **Dashboard → Settings → Modules**. Keys come from **Dashboard → Settings → Modules**; nobody edits a file. `truenas/compose.yaml` runs it on its own while it's being built. It updates itself at night from this repo's releases.
 
 ## What it stores
 

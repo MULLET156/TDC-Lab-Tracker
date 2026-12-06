@@ -117,9 +117,29 @@ test('board: checked cases wait under Ready to deliver until their seat appointm
   assert.match(r.text, /<span>Ready to deliver<\/span><span class="tdc-gcount">1<\/span>/);
   assert.match(r.text, /P\. Placeholder/);
   assert.doesNotMatch(r.text, /G\. Gone/);
-  assert.match(r.text, /<span class="tdc-count">4 open<\/span>/);
+  assert.match(r.text, /<span class="tdc-count">5 cases<\/span>/);
   const q = gw.calls.find((c) => c.report === 'lab_cases_for_sync');
   assert.deepStrictEqual(Object.keys(q.params).sort(), ['keep_days', 'limit', 'since']);
   // the late case with its seat appointment tomorrow is flagged 911
   assert.match(r.text, /B\. Sampleton[\s\S]*?tdc-chip-911/);
+});
+
+test('board: status tiles count and filter, as in the Hostinger app', async () => {
+  let r = await call(mod.port, 'GET', '/');
+  assert.match(r.text, /<form class="tdc-stats"/);
+  assert.match(r.text, /value="active" data-status="accent" aria-pressed="true" aria-label="Active: 5"/);
+  assert.match(r.text, /value="out" data-status="info" aria-pressed="false" aria-label="Sent out: 2"/);
+  assert.match(r.text, /value="overdue" data-status="alert" aria-pressed="false" aria-label="Overdue: 1, 1 of them 911"><span class="tdc-stat-count">1<\/span>/);
+  assert.match(r.text, /<span class="tdc-stat-badge">1 911<\/span>/);
+  assert.match(r.text, /value="ready" data-status="ok" aria-pressed="false" aria-label="Ready to deliver: 1"/);
+  assert.match(r.text, /value="hold" data-status="new" aria-pressed="false" aria-label="On hold: 0"/);
+  assert.match(r.text, /data-short="Ready"/);
+  r = await call(mod.port, 'GET', '/?t=ready');
+  assert.match(r.text, /<h2><span data-icon="list"><\/span>Ready to deliver<\/h2><span class="tdc-count">1 case<\/span>/);
+  assert.match(r.text, /P\. Placeholder/);
+  assert.doesNotMatch(r.text, /B\. Sampleton/);
+  await call(mod.port, 'POST', '/case/704/details', { form: { hold: 'on' } });
+  r = await call(mod.port, 'GET', '/?t=hold');
+  assert.match(r.text, /aria-label="On hold: 1"/);
+  assert.match(r.text, /D\. Dummer[\s\S]*?data-status="warn">On hold</);
 });

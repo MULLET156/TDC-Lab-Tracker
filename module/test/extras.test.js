@@ -76,8 +76,15 @@ test('lab messages', async () => {
 test('the board shows the case type, rush, teeth and checklist progress', async () => {
   await call(mod.port, 'POST', '/case/703/details', { form: { type: 'crown', teeth: '3', rush: 'on' } });
   const r = await call(mod.port, 'GET', '/');
-  assert.match(r.text, /<span class="tdc-chip tdc-chip-911">Rush<\/span><span class="tdc-chip">Crown \(CEREC\)<\/span><span class="tdc-chip">In-house<\/span><span class="tdc-chip">#3<\/span>/);
-  assert.match(r.text, /title="0 of 6 steps"/);
+  assert.match(r.text, /<span class="tdc-chip">Crown \(CEREC\)<\/span><span class="tdc-chip">#3<\/span><span class="tdc-chip">In-house<\/span><span class="tdc-chip" data-status="warn">Rush<\/span>/);
+  assert.match(r.text, /<span class="tdc-meter" style="--value:0%"><\/span><\/div><div>0\/6 steps<\/div>/);
+  assert.match(r.text, /Next: <strong>Scan \/ prep scan<\/strong>/);
+  // an outside lab's case gets the outside steps
+  assert.match(r.text.split('D. Dummer')[1].split('</a>')[0], /0\/2 steps/);
+  await call(mod.port, 'POST', '/case/703/check', { form: { i: '0', l: 'Scan / prep scan', done: '1' } });
+  const r2 = await call(mod.port, 'GET', '/');
+  assert.match(r2.text, /Next: <strong>Design<\/strong> · Last: Scan \/ prep scan \(JT\)/);
+  assert.match(r2.text, /1\/6 steps/);
 });
 
 test('a case Open Dental does not have cannot get extras', async () => {
@@ -125,4 +132,10 @@ test('board: search, lab filter and Group by', async () => {
   assert.match(r.text, /<span>Smile Lab<\/span><span class="tdc-gcount">4<\/span>/);
   r = await call(mod.port, 'GET', '/?group=%3Cx%3E');
   assert.match(r.text, /value="status" aria-pressed="true"/);
+});
+
+test('an in-house case with no case type has no steps, so no meter', async () => {
+  gw.api.cases[703].Instructions = '';
+  const r = await call(mod.port, 'GET', '/');
+  assert.doesNotMatch(r.text.split('C. Mockford')[1].split('</a>')[0], /tdc-meter|steps/);
 });

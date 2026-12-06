@@ -4,18 +4,58 @@
 // Group by is remembered on this device (DESIGN.md "Group by").
 (function () {
   var KEY = 'tdc-lab-groupby';
-  var form = document.querySelector('form.tdc-groupby');
-  if (!form) return;
+  if (!document.querySelector('form.lab-groupby')) return;
   var params = new URLSearchParams(location.search);
   var chosen = params.get('group');
   try {
     if (chosen) localStorage.setItem(KEY, chosen);
     else {
       var saved = localStorage.getItem(KEY);
-      if (saved && saved !== 'status' && /^(type|lab)$/.test(saved)) {
+      if (saved && /^(type|lab)$/.test(saved)) {
         params.set('group', saved);
         location.replace(location.pathname + '?' + params.toString());
       }
     }
   } catch (e) { /* storage off: the default grouping */ }
+})();
+
+// Search as you type, like the Hostinger app: hide rows that don't match, keep the
+// group counts right, and hide groups with nothing left. Enter still searches on the server.
+(function () {
+  var form = document.querySelector('form.lab-find');
+  if (!form) return;
+  var input = form.querySelector('input[type="search"]');
+  var lab = form.querySelector('select[name="lab"]');
+  if (lab) lab.addEventListener('change', function () { form.submit(); });
+  if (!input) return;
+  var timer = null;
+  function apply() {
+    var q = input.value.trim().toLowerCase();
+    var any = false;
+    document.querySelectorAll('.lab-results .tdc-list').forEach(function (list) {
+      var shown = 0;
+      list.querySelectorAll('.tdc-row').forEach(function (row) {
+        var hit = !q || (row.getAttribute('data-find') || '').indexOf(q) !== -1;
+        row.hidden = !hit;
+        if (hit) shown++;
+      });
+      list.hidden = !shown;
+      var head = list.previousElementSibling;
+      if (head && head.classList.contains('tdc-gh')) {
+        // .tdc-gh is display:flex !important in the shared look, so [hidden] alone isn't enough.
+        if (shown) head.style.removeProperty('display'); else head.style.setProperty('display', 'none', 'important');
+        var count = head.querySelector('.tdc-gcount');
+        if (count) count.textContent = String(shown);
+      }
+      if (shown) any = true;
+    });
+    var none = document.querySelector('.lab-nomatch');
+    if (none) none.hidden = any;
+    var total = document.querySelector('.tdc-pagehead .tdc-count');
+    if (total) {
+      var n = document.querySelectorAll('.lab-results .tdc-row:not([hidden])').length;
+      total.textContent = n + (n === 1 ? ' case' : ' cases');
+    }
+  }
+  input.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(apply, 120); });
 })();
