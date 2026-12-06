@@ -1,0 +1,74 @@
+name: Module tests
+# The TDC Office module in module/ (the PHP app on Hostinger is checked by Design check).
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        node: [20, 22]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: module
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm test
+  hostinger:
+    # The Hostinger deploy publishes the whole repo: .htaccess must keep module/ off the site.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: module/ is blocked on the Hostinger site
+        run: grep -qE '^RewriteRule \^\(module\|\\\.github\)\(/\|\$\) - \[F,L\]$' .htaccess || { echo "::error file=.htaccess::.htaccess must block module/ (RewriteRule ^(module|\.github)(/|$) - [F,L])"; exit 1; }
+  look:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: No fonts from outside sites (DESIGN.md §3)
+        run: |
+          if grep -rInE "fonts\.(googleapis|gstatic)\.com|use\.typekit|fonts\.bunny|@import url\(['\"]?https?:" module/lib module/public; then
+            echo "::error::Fonts must come from /shared/fonts/, never from an outside site."; exit 1
+          fi
+  demo:
+    # The module against the shared demo Open Dental and the real gateway (CONTRACT §1),
+    # checked with the Dashboard's contract checker. Invented patients only.
+    runs-on: ubuntu-latest
+    env:
+      TZ: America/Los_Angeles
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { repository: MULLET156/opendental-claude, path: _od }
+      - uses: actions/checkout@v4
+        with: { repository: MULLET156/TDC-Dental-Dashboard, path: _dash }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Start the demo Open Dental and the gateway
+        run: |
+          (cd _od && npm run demo -- --fresh > ../demo.log 2>&1 &)
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8787/health && break; sleep 1; done
+          curl -s http://127.0.0.1:8787/health | grep -q '"opendental":"demo"'
+      - name: Start the Lab Tracker module (demo only)
+        working-directory: module
+        run: |
+          KEY=$(grep -o 'odg_test_lab[A-Za-z0-9_]*' ../demo.log | head -1)
+          [ -n "$KEY" ] || { echo "::error::The demo printed no lab test key"; exit 1; }
+          echo "::add-mask::$KEY"
+          SECRET=$(openssl rand -hex 32); echo "::add-mask::$SECRET"
+          printf 'TDC_DEMO_ONLY=on\nPORT=3105\nGATEWAY_URL=http://127.0.0.1:8787\nGATEWAY_KEY=%s\nMODULE_SECRET=%s\n' "$KEY" "$SECRET" > .env
+          (node server.js > ../lab.log 2>&1 &)
+          for i in $(seq 1 30); do grep -q '"event":"opendental_ok"' ../lab.log && break; sleep 1; done
+          grep -q '"opendental":"demo"' ../lab.log
+      - name: Contract check against the demo
+        run: node _dash/scripts/check-module.js http://127.0.0.1:3105 --env "$PWD/module/.env"
+      - name: Logs (no keys or patient names)
+        if: always()
+        run: tail -n 20 lab.log | cut -c1-200
