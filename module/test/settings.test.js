@@ -79,3 +79,20 @@ test('lab slip PDF with the office name, the case and its steps', async () => {
   assert.match(r.text, /%%EOF$/);
   assert.match((await call(mod.port, 'GET', '/case/703')).text, /\/case\/703\/slip/);
 });
+
+test('labs page: from Open Dental, with turnarounds, last year, and open cases', async () => {
+  const r = await call(mod.port, 'GET', '/labs');
+  assert.strictEqual(r.status, 200);
+  assert.match(r.text, /<h3>Smile Lab<\/h3>/);
+  assert.match(r.text, /href="tel:5550100000"/);
+  assert.match(r.text, /mailto:cases@example\.com/);
+  assert.match(r.text, /1 Example St, Exampleton, OR 97000/);
+  assert.match(r.text, /Zirconia crown: 8 days/);
+  assert.match(r.text, /12 cases back, 7\.5 days on average \(longest 14\), <span class="tdc-urgent">2 late<\/span>/);
+  assert.match(r.text, /href="\/m\/lab\/\?lab=Smile%20Lab">4<\/a> · 2 at the lab/);
+  assert.match(r.text, /<h3>In-house <span class="tdc-chip">In-house<\/span><\/h3>/);
+  const q = gw.calls.find((c) => c.report === 'lab_turnaround');
+  assert.deepStrictEqual(q.params, { from: '2025-11-16', to: '2026-11-16' });
+  const man = JSON.parse((await call(mod.port, 'GET', '/manifest.json')).text);
+  assert.deepStrictEqual(man.nav.map((n) => n.path), ['/', '/labs']);
+});
