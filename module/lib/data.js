@@ -8,9 +8,13 @@
 //
 // Reports used (opendental-claude core/reports.js, the "lab" gateway preset):
 //   lab_cases_open   open lab cases (not yet checked) with the linked seat appointment
+// API reads (lab preset): labcases/{n}, patients/{n} (name only), laboratories, providers,
+// appointments/{n}. Writes: the shared od_update_lab_case_status tool (checks the case
+// belongs to the patient, keeps the steps in order, and reads the case back).
 
 const { createClient } = require('../vendor/opendental-core/odclient');
 const { runReport } = require('../vendor/opendental-core/reports');
+const { buildLabTools } = require('../vendor/opendental-core/lab-tools');
 const { checkOpenDental } = require('./demo');
 
 const CACHE_MS = 60 * 1000;
@@ -29,12 +33,23 @@ function odDateTime(v) {
   return `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}`;
 }
 
-/** "Smith, J." from LName / FName: the minimum on screen. */
+/** "J. Smith" from FName / LName (DESIGN.md §5): the minimum on screen. */
 function shortName(lname, fname) {
   const l = String(lname || '').trim();
   const f = String(fname || '').trim();
   if (!l && !f) return 'Patient';
-  return f ? `${l}, ${f[0].toUpperCase()}.` : l;
+  return f ? `${f[0].toUpperCase()}. ${l}`.trim() : l;
+}
+
+const APT_STATUS = { 1: 'Scheduled', 2: 'Complete', 3: 'UnschedList', 5: 'Broken', 6: 'Planned' };
+const aptStatusName = (v) => (typeof v === 'string' && !/^\d+$/.test(v) ? v : APT_STATUS[Number(v)] || '');
+
+/** A doctor's name for screens: "Dr. Millet" from a provider row, never just the code. */
+function doctorName(p) {
+  if (!p) return '';
+  const l = String(p.LName || '').trim();
+  if (l && String(p.IsSecondary) !== 'true' && p.IsSecondary !== true) return `Dr. ${l}`;
+  return [p.FName, p.LName].map((x) => String(x || '').trim()).filter(Boolean).join(' ') || String(p.Abbr || '');
 }
 
 /** One row of lab_cases_open, as the pages and tiles use it. */
@@ -43,6 +58,7 @@ function caseFromRow(r) {
     labCaseNum: Number(r.LabCaseNum),
     patNum: Number(r.PatNum),
     patient: shortName(r.LName, r.FName),
+    lastName: String(r.LName || '').trim(),
     lab: String(r.Lab || ''),
     provNum: Number(r.ProvNum) || null,
     created: odDay(r.DateTimeCreated),
@@ -146,7 +162,71 @@ function createData({ gatewayUrl, gatewayKey, demoOnly, client, now = () => Date
     return rows.map(caseFromRow);
   }
 
-  return { checkNow, recheck, ready, setGatewayKey, isOff, openCases, guard: () => ({ ...guard }) };
+  /** The client, only when the demo/real check allows patient data right now. */
+  async function live() {
+    const g = await ready();
+    if (!g.ok) throw Object.assign(new Error(g.reason), { code: isOff() ? 'off' : 'paused' });
+    return od;
+  }
+
+  /** A short-lived cached API read (labs and providers change rarely). */
+  function cachedGet(apiPath) {
+    const k = 'GET ' + apiPath;
+    const hit = cache.get(k);
+    if (hit && now() - hit.at < CACHE_MS * 10) return hit.value;
+    const value = od.getAll(apiPath).then((r) => r.rows);
+    value.catch(() => cache.delete(k));
+    cache.set(k, { at: now(), value });
+    return value;
+  }
+
+  /** One lab case with what the case page shows. null when Open Dental has no such case. */
+  async function caseDetail(num) {
+    const o = await live();
+    let c;
+    try { c = await o.request('GET', `/labcases/${num}`); } catch (e) { if (e && (e.status === 404 || e.code === 'not_found')) return null; throw e; }
+    if (!c || typeof c !== 'object' || Array.isArray(c) || !Number(c.LabCaseNum)) return null;
+    const [pat, labs, provs, apt] = await Promise.all([
+      o.request('GET', `/patients/${Number(c.PatNum)}`).catch(() => null),
+      cachedGet('/laboratories').catch(() => []),
+      cachedGet('/providers').catch(() => []),
+      Number(c.AptNum) ? o.request('GET', `/appointments/${Number(c.AptNum)}`).catch(() => null) : null,
+    ]);
+    const lab = labs.find((l) => Number(l.LaboratoryNum) === Number(c.LaboratoryNum)) || null;
+    const prov = provs.find((p) => Number(p.ProvNum) === Number(c.ProvNum)) || null;
+    return {
+      labCaseNum: Number(c.LabCaseNum),
+      patNum: Number(c.PatNum),
+      // One patient open: the full name is allowed (DESIGN.md §5), preferred name first.
+      patient: pat ? [String(pat.Preferred || '').trim() || String(pat.FName || '').trim(), String(pat.LName || '').trim()].filter(Boolean).join(' ') || 'Patient' : 'Patient',
+      lab: lab ? String(lab.Description || '') : '',
+      labPhone: lab ? String(lab.Phone || '') : '',
+      doctor: doctorName(prov),
+      created: odDay(c.DateTimeCreated),
+      sent: odDateTime(c.DateTimeSent),
+      due: odDay(c.DateTimeDue),
+      received: odDateTime(c.DateTimeRecd),
+      checked: odDateTime(c.DateTimeChecked),
+      instructions: String(c.Instructions || ''),
+      aptNum: Number(c.AptNum) || null,
+      seat: apt ? odDateTime(apt.AptDateTime) : null,
+      seatStatus: apt ? aptStatusName(apt.AptStatus) : '',
+    };
+  }
+
+  /**
+   * Record a step (sent | received | checked) in Open Dental at `when` (office time,
+   * "yyyy-MM-dd HH:mm"). The shared tool reads the case back; anything else is an error.
+   */
+  async function setStep(num, patNum, step, when) {
+    const o = await live();
+    const tool = buildLabTools(o, { allowWrites: true }).find((t) => t.name === 'od_update_lab_case_status');
+    const result = await tool.run({ pat_num: patNum, lab_case_num: num, step, when });
+    cache.clear(); // the board and tiles show the change at once
+    return result;
+  }
+
+  return { checkNow, recheck, ready, setGatewayKey, isOff, openCases, caseDetail, setStep, guard: () => ({ ...guard }) };
 }
 
-module.exports = { createData, caseFromRow, shortName, odDay, odDateTime };
+module.exports = { createData, caseFromRow, shortName, odDay, odDateTime, doctorName };
