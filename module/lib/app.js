@@ -29,7 +29,7 @@ const MANIFEST = {
   description: 'Lab cases from Open Dental: sent, due back, late, received and ready to deliver',
   icon: 'flask',
   roles: ALL_ROLES,
-  nav: [{ label: 'Cases', path: '/' }],
+  nav: [{ label: 'Cases', path: '/' }, { label: 'Labs', path: '/labs' }],
   tiles: [
     { id: 'due-week', title: 'Due back this week', path: '/tiles/due-week', roles: STAFF_ROLES, refreshSeconds: 300 },
     { id: 'late', title: 'Late', path: '/tiles/late', roles: STAFF_ROLES, refreshSeconds: 300 },
@@ -132,7 +132,7 @@ ${head}<script src="${b}/static/lab.js" defer></script>
 <body data-module="lab">
 <main class="tdc-main">
 <nav class="tdc-actions" aria-label="Page actions">
-<a class="tdc-hbtn" data-kind="new" data-icon="plus" href="${b}/new">New case</a><a class="tdc-hbtn" data-kind="list" data-icon="list" href="${b}/">All cases</a>${hasRole(who, ADMIN_ROLES) ? `<a class="tdc-hbtn" data-kind="setup" data-icon="settings" href="${b}/settings">Settings</a>` : ''}
+<a class="tdc-hbtn" data-kind="new" data-icon="plus" href="${b}/new">New case</a><a class="tdc-hbtn" data-kind="list" data-icon="list" href="${b}/">All cases</a><a class="tdc-hbtn" data-icon="truck" href="${b}/labs">Labs</a>${hasRole(who, ADMIN_ROLES) ? `<a class="tdc-hbtn" data-kind="setup" data-icon="settings" href="${b}/settings">Settings</a>` : ''}
 </nav>
 ${inner}
 </main>
@@ -438,6 +438,26 @@ function labelPage(who, c, e, settings, L, today) {
 </section>`, head);
 }
 
+function labsPage(who, labs, open, settings) {
+  const b = esc(who.base);
+  const card = (l) => {
+    const mine = open.filter((c) => c.lab === l.name);
+    const out = mine.filter((c) => c.sent && !c.received).length;
+    return `<section class="tdc-card"><h3>${esc(l.name)}${X.isInHouse(l.name, settings) ? ' <span class="tdc-chip">In-house</span>' : ''}</h3>
+<dl class="tdc-details">
+${l.phone ? `<div><dt>Phone</dt><dd><a href="tel:${esc(l.phone.replace(/[^0-9+]/g, ''))}">${esc(l.phone)}</a></dd></div>` : ''}
+${l.fax ? `<div><dt>Fax</dt><dd>${esc(l.fax)}</dd></div>` : ''}
+${l.email ? `<div><dt>Email</dt><dd><a href="mailto:${esc(l.email)}">${esc(l.email)}</a></dd></div>` : ''}
+${l.address ? `<div><dt>Address</dt><dd>${esc(l.address)}</dd></div>` : ''}
+<div><dt>Open cases</dt><dd><a href="${b}/?lab=${encodeURIComponent(l.name)}">${mine.length}</a>${out ? ` · ${out} at the lab` : ''}</dd></div>
+${l.services.length ? `<div><dt>Turnaround</dt><dd>${l.services.map((t) => `${esc(t.name)}${t.days ? `: ${t.days} days` : ''}`).join('<br>')}</dd></div>` : ''}
+${l.year && l.year.cases ? `<div><dt>Last 12 months</dt><dd>${l.year.cases} cases back, ${l.year.avg ?? '?'} days on average (longest ${l.year.max})${l.year.late ? `, <span class="tdc-urgent">${l.year.late} late</span>` : ''}</dd></div>` : ''}
+</dl></section>`;
+  };
+  return page(who, 'Labs', `<header class="tdc-pagehead"><h2><span data-icon="truck"></span>Labs</h2><span class="tdc-count">${labs.length}</span><p class="tdc-help">From Open Dental's lab list (Lists → Laboratories). Contact details and turnarounds are changed there.</p></header>
+${labs.length ? labs.map(card).join('') : '<div class="tdc-empty"><p>No labs in Open Dental</p>Add them in Open Dental under Lists → Laboratories.</div>'}`);
+}
+
 function confirmPage(who, c, s, today) {
   const b = esc(who.base);
   const note = s.step === 'checked' && noteAppt(c, today)
@@ -654,6 +674,16 @@ function createApp({ secret, data, store, photos, log = (l) => console.log(l), n
     if (p === '/' && req.method === 'GET') {
       try { return send(res, 200, boardPage(who, await data.openCases(), today, store, Object.fromEntries(url.searchParams))); }
       catch (e) { if (e && (e.code === 'off' || e.code === 'paused')) return send(res, 200, pausedPage(who, e)); throw e; }
+    }
+
+    if (p === '/labs' && req.method === 'GET') {
+      try {
+        const [labs, open] = await Promise.all([data.labsOverview(today), data.openCases()]);
+        return send(res, 200, labsPage(who, labs, open, store.settings()));
+      } catch (e) {
+        if (e && (e.code === 'off' || e.code === 'paused')) return send(res, 200, pausedPage(who, e));
+        throw e;
+      }
     }
 
     if (p === '/new') {

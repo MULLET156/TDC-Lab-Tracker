@@ -20,6 +20,7 @@ const Z = '0001-01-01 00:00:00';
 
 // Invented people only.
 function fakeRows(name) {
+  if (name === 'lab_turnaround') return [{ Lab: 'Smile Lab', Cases: 12, AvgDays: 7.5, MaxDays: 14, ReturnedLate: 2 }];
   if (name === 'lab_cases_for_sync') {
     // The report's own columns (opendental-claude core/reports.js).
     return baseRows().map((r) => ({ LabCaseNum: r.LabCaseNum, PatNum: r.PatNum, FirstInitial: r.FName[0], LastName: r.LName, LaboratoryNum: r.Lab === 'In-house' ? 2 : 1, Lab: r.Lab, Provider: 'DOC1', DateTimeCreated: r.DateTimeCreated, DateTimeSent: r.DateTimeSent, DateTimeDue: r.DateTimeDue, DateTimeRecd: r.DateTimeRecd, DateTimeChecked: r.DateTimeChecked || Z, AptNum: r.AptNum, SeatAppt: r.SeatAppt, SeatStatus: r.AptStatus }));
@@ -53,7 +54,7 @@ function fakeApi() {
   return {
     cases,
     patients,
-    labs: [{ LaboratoryNum: 1, Description: 'Smile Lab', Phone: '(555) 010-0000' }, { LaboratoryNum: 2, Description: 'In-house', Phone: '' }],
+    labs: [{ LaboratoryNum: 1, Description: 'Smile Lab', Phone: '(555) 010-0000', Email: 'cases@example.com', Address: '1 Example St', City: 'Exampleton', State: 'OR', Zip: '97000' }, { LaboratoryNum: 2, Description: 'In-house', Phone: '' }],
     providers: [{ ProvNum: 1, Abbr: 'DOC1', FName: 'Pat', LName: 'Example', IsSecondary: 'false' }, { ProvNum: 2, Abbr: 'HYG1', FName: 'Hy', LName: 'Gienist', IsSecondary: 'true' }],
     appointments: { 501: { AptNum: 501, PatNum: 9001, AptDateTime: '2026-11-17 09:00:00', AptStatus: 'Scheduled' }, 503: { AptNum: 503, PatNum: 9003, AptDateTime: '2026-11-18 10:00:00', AptStatus: 'Scheduled' } },
     failPut: false,
@@ -86,6 +87,7 @@ function startFakeGateway({ opendental = 'demo' } = {}) {
         if (req.method === 'GET' && (m2 = od[1].match(/^\/patients\/(\d+)$/))) return send(200, api.patients[m2[1]]);
         if (req.method === 'GET' && (m2 = od[1].match(/^\/appointments\/(\d+)$/))) return send(200, api.appointments[m2[1]]);
         if (req.method === 'GET' && od[1] === '/laboratories') return send(200, api.labs);
+        if (req.method === 'GET' && od[1] === '/labturnarounds') return send(200, [{ LabTurnaroundNum: 1, LaboratoryNum: 1, Description: 'Zirconia crown', DaysPublished: 10, DaysActual: 8 }]);
         if (req.method === 'GET' && (m2 = od[1].match(/^\/laboratories\/(\d+)$/))) { const l = api.labs.find((x) => String(x.LaboratoryNum) === m2[1]); return l ? send(200, l) : send(404, { error: { message: 'not found' } }); }
         if (req.method === 'GET' && od[1] === '/patients') {
           const ln = String(url.searchParams.get('LName') || '').toLowerCase();

@@ -244,6 +244,28 @@ function createData({ gatewayUrl, gatewayKey, demoOnly, client, now = () => Date
     return cachedGet('/laboratories');
   }
 
+  /** The Labs page: labs, their turnarounds, and how they did in the last year (lab_turnaround). */
+  async function labsOverview(today) {
+    const o = await live();
+    const from = `${Number(today.slice(0, 4)) - 1}${today.slice(4)}`;
+    const [labList, turns, perf] = await Promise.all([
+      cachedGet('/laboratories'),
+      cachedGet('/labturnarounds').catch(() => []),
+      runReport(o, 'lab_turnaround', { from, to: today }).then((r) => r.rows || []).catch(() => []),
+    ]);
+    return labList.filter((l) => l && String(l.IsHidden) !== 'true' && l.IsHidden !== true).map((l) => {
+      const name = String(l.Description || '').trim();
+      const p = perf.find((x) => String(x.Lab || '').trim() === name) || null;
+      return {
+        num: Number(l.LaboratoryNum), name,
+        phone: String(l.Phone || '').trim(), fax: String(l.Fax || '').trim(), email: String(l.Email || '').trim(),
+        address: [l.Address, l.City, [l.State, l.Zip].filter(Boolean).join(' ')].map((x) => String(x || '').trim()).filter(Boolean).join(', '),
+        services: turns.filter((t) => Number(t.LaboratoryNum) === Number(l.LaboratoryNum)).map((t) => ({ name: String(t.Description || ''), days: Number(t.DaysActual) || Number(t.DaysPublished) || null })),
+        year: p ? { cases: Number(p.Cases) || 0, avg: p.AvgDays === null ? null : Number(p.AvgDays), max: Number(p.MaxDays) || 0, late: Number(p.ReturnedLate) || 0 } : null,
+      };
+    }).sort((a, b) => a.name.localeCompare(b.name));
+  }
+
   /**
    * The Hostinger sync's case keys ("od-" + 24 hex) → LabCaseNum, from the gateway
    * (lab_sync_keys). null when the gateway can't (no LAB_SYNC_SECRET there).
@@ -336,7 +358,7 @@ function createData({ gatewayUrl, gatewayKey, demoOnly, client, now = () => Date
     return { added: Boolean(r.note.added) };
   }
 
-  return { checkNow, recheck, ready, setGatewayKey, isOff, openCases, caseDetail, setStep, readyNote, labCasesFor, labs, syncKeys, searchPatients, patientName, upcomingAppointments, doctors, createCase, guard: () => ({ ...guard }) };
+  return { checkNow, recheck, ready, setGatewayKey, isOff, openCases, caseDetail, setStep, readyNote, labsOverview, labCasesFor, labs, syncKeys, searchPatients, patientName, upcomingAppointments, doctors, createCase, guard: () => ({ ...guard }) };
 }
 
 module.exports = { createData, caseFromRow, shortName, odDay, odDateTime, doctorName };
