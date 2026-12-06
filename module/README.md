@@ -6,12 +6,13 @@ The Lab Tracker as a **TDC Office module**: lab cases from Open Dental (through 
 - Node.js 20+ built-ins only. Open Dental only through the gateway, with this module's own key (`lab` preset).
 - Follows [CONTRACT.md](https://github.com/MULLET156/TDC-Office-Plan/blob/main/CONTRACT.md) and [DESIGN.md](https://github.com/MULLET156/TDC-Office-Plan/blob/main/DESIGN.md).
 
-## What it does so far (0.2.0)
+## What it does so far (0.3.0)
 
 - **Cases:** every open lab case in Open Dental (not checked yet), grouped as Late, Received not checked, At the lab, Not sent yet.
 - **Case page:** the case from Open Dental (lab and phone, doctor, dates, seat appointment, instructions) and its steps: **Sent → Received → Checked (ready to deliver)**. The next step is one button; it asks to confirm, saves in Open Dental with the office time, and reads the case back to make sure it took.
 - **Dashboard tiles:** Due back this week, Late, Received not checked.
-- Coming next: the tracker's own fields (case type and checklist, teeth, shade, material, notes, photos, links), Settings, and the import from the Hostinger app.
+- **The tracker's own fields** on each case, kept in the module (not Open Dental): case type, teeth, shade, material and the type's other details, rush, remake, lab case #, tracking #, notes, lab messages and history. In-house cases get their case type's steps as a checklist (who checked each step and when); outside labs get the steps Open Dental doesn't keep. The board shows the case type, rush, teeth and checklist progress.
+- Coming next: Settings (case types, steps, materials), new cases, photos, search and Group by, and the import from the Hostinger app.
 
 ## Try it on a Windows laptop with the demo Open Dental
 
@@ -28,7 +29,7 @@ It comes with the one-file install (`tdc-office.yaml`, see TDC-Office-Installer'
 
 ## What it stores
 
-Nothing from Open Dental is written to disk: lab cases are asked for when a page needs them and kept in memory for a minute. The tracker's own fields will go in its `data/` folder (`/config` in the container), referring to cases by Open Dental's LabCaseNum.
+Nothing from Open Dental is written to disk: lab cases are asked for when a page needs them and kept in memory for a minute. The tracker's own fields are in one file, `data/lab.json` (`/config/data/lab.json` on TrueNAS), keyed by Open Dental's LabCaseNum: case type, teeth, details, checklist with staff names, notes, lab messages and history. No patient names or other patient details are copied there. Each save keeps the previous copy as `lab.json.bak`; the office's TrueNAS snapshots back up the folder.
 
 ## License
 

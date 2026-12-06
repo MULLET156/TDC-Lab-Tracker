@@ -6,6 +6,8 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const { verifyTdcRequest, hasRole, officeFromHeaders } = require('./tdc-verify');
+const X = require('./extras');
+const { FIELDS, GROUPS, SHADES } = require('./library');
 
 const VERSION = require('../package.json').version;
 const ALL_ROLES = ['owner', 'admin', 'doctor', 'hygienist', 'assistant', 'front'];
@@ -132,7 +134,21 @@ function pausedPage(who, err) {
   return page(who, 'Lab Tracker', `<div class="tdc-callout" data-status="${off ? 'info' : 'warn'}" role="status"><span data-icon="alert"></span><div><strong>${off ? 'The Lab Tracker is switched off in the Dashboard.' : 'Paused'}</strong>${off ? 'An owner can switch it on in Dashboard → Settings → Modules.' : esc((err && err.message) || 'Open Dental is not available right now.')}</div></div>`);
 }
 
-function boardPage(who, cases, today) {
+function rowChips(c, extras, settings) {
+  const e = X.view(extras, settings, X.isInHouse(c.lab, settings));
+  const t = X.typeOf(settings, e.type);
+  const done = e.steps.filter((s) => s.done).length;
+  return [
+    e.rush ? '<span class="tdc-chip tdc-chip-911">Rush</span>' : '',
+    `<span class="tdc-chip">${esc(t ? t.name : c.lab || 'Lab')}</span>`,
+    t ? `<span class="tdc-chip">${esc(c.lab || 'Lab')}</span>` : '',
+    e.teeth.length ? `<span class="tdc-chip">${esc(X.teethLabel(e.teeth))}</span>` : '',
+    e.steps.length ? `<span class="tdc-meter" style="--value:${Math.round((done / e.steps.length) * 100)}%" title="${done} of ${e.steps.length} steps"></span>` : '',
+  ].join('');
+}
+
+function boardPage(who, cases, today, store) {
+  const settings = store.settings();
   cases = [...cases].sort((a, b) => String(a.due || '9999').localeCompare(String(b.due || '9999')) || a.lastName.localeCompare(b.lastName));
   const late = cases.filter((c) => !c.received && c.due && c.due < today);
   const groups = [
@@ -143,7 +159,7 @@ function boardPage(who, cases, today) {
   ];
   const row = (c) => `<a class="tdc-row" data-status="${c.received ? 'ok' : late.includes(c) ? 'alert' : c.sent ? 'info' : 'new'}" href="${esc(who.base)}/case/${c.labCaseNum}">
 <div class="tdc-row-main"><p class="tdc-row-title">${esc(c.patient)}</p>
-<div class="tdc-row-chips"><span class="tdc-chip">${esc(c.lab || 'Lab')}</span>${c.seatRisk ? '<span class="tdc-chip tdc-chip-911">911</span>' : ''}</div></div>
+<div class="tdc-row-chips">${rowChips(c, store.getCase(c.labCaseNum), settings)}${c.seatRisk ? '<span class="tdc-chip tdc-chip-911">911</span>' : ''}</div></div>
 <div class="tdc-row-side">${c.due ? `<div${late.includes(c) ? ' class="tdc-urgent"' : ''}>Due ${esc(dayLabel(c.due, today))}</div>` : ''}${c.seat ? `<div>Seat ${esc(dayLabel(c.seat.slice(0, 10), today))}</div>` : ''}</div></a>`;
   const body = groups.filter((g) => g.list.length).map((g) => `<h3 class="tdc-gh" data-status="${g.status}"><span>${g.name}</span><span class="tdc-gcount">${g.list.length}</span></h3>${g.list.map(row).join('')}`).join('');
   return page(who, 'Cases', `<header class="tdc-pagehead"><h2><span data-icon="list"></span>Open cases</h2><span class="tdc-count">${cases.length} open</span><p class="tdc-help">Lab cases in Open Dental that aren't checked yet.</p></header>
@@ -170,7 +186,76 @@ function stepsBar(c, today) {
 <div class="tdc-steps-now">${cur ? `Step ${n} of ${STEPS.length} · ${cur.name}` : 'Ready to deliver'} <div class="tdc-meter" style="--value:${Math.round(((cur ? n - 1 : n) / STEPS.length) * 100)}%"></div></div>`;
 }
 
-function casePage(who, c, today, flash) {
+const fmtStamp = (ms, tz) => {
+  if (!ms) return '';
+  try { return new Date(ms).toLocaleString('en-US', { timeZone: tz, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch { return ''; }
+};
+
+function detailsCard(who, c, e, settings, inHouse) {
+  const b = esc(who.base);
+  const t = X.typeOf(settings, e.type);
+  const groups = GROUPS.map((g) => {
+    const list = X.types(settings).filter((x) => (x.group || 'Other') === g);
+    return list.length ? `<optgroup label="${esc(g)}">${list.map((x) => `<option value="${esc(x.id)}"${x.id === e.type ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</optgroup>` : '';
+  }).join('');
+  const fieldIds = t ? t.fields : ['shade', 'material'];
+  const lists = [];
+  const fieldHtml = fieldIds.filter((k) => FIELDS[k]).map((k) => {
+    const f = FIELDS[k]; const v = e.fields[k] || ''; const id = `lab-f-${k}`;
+    if (f.opts) return `<div class="tdc-field"><label for="${id}">${esc(f.label)}</label><select id="${id}" name="f_${k}"><option value="">—</option>${f.opts.map((o) => `<option${o === v ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select></div>`;
+    let list = '';
+    const items = k === 'material' ? materialsFor(settings, t) : k === 'shade' ? SHADES : f.list;
+    if (items && items.length) { list = ` list="${id}-list"`; lists.push(`<datalist id="${id}-list">${items.map((o) => `<option value="${esc(o)}">`).join('')}</datalist>`); }
+    return `<div class="tdc-field"><label for="${id}">${esc(f.label)}</label><input id="${id}" name="f_${k}" value="${esc(v)}"${list}${f.num ? ' inputmode="decimal"' : ''}${f.ph ? ` placeholder="${esc(f.ph)}"` : ''} maxlength="120" autocomplete="off"></div>`;
+  }).join('');
+  return `<section class="tdc-card"><h3>Case details</h3>
+<form class="tdc-form lab-details" method="post" action="${b}/case/${c.labCaseNum}/details">
+<div class="lab-grid">
+<div class="tdc-field"><label for="lab-type">Case type</label><select id="lab-type" name="type"><option value="">Not set</option>${groups}</select></div>
+<div class="tdc-field"><label for="lab-teeth">Teeth</label><input id="lab-teeth" name="teeth" value="${esc(e.teeth.join(', '))}" placeholder="e.g. 3, 14-15" maxlength="120" autocomplete="off"></div>
+${fieldHtml}
+<div class="tdc-field"><label for="lab-labno">Lab case #</label><input id="lab-labno" name="labNo" value="${esc(e.labNo || '')}" maxlength="60" autocomplete="off"></div>
+<div class="tdc-field"><label for="lab-track">Tracking #</label><input id="lab-track" name="tracking" value="${esc(e.tracking || '')}" maxlength="80" autocomplete="off"></div>
+</div>
+<div class="lab-checks"><label><input type="checkbox" name="rush"${e.rush ? ' checked' : ''}> Rush</label>
+<label><input type="checkbox" name="remake"${e.remake ? ' checked' : ''}> Remake</label>
+<div class="tdc-field"><label for="lab-remake">Remake reason</label><input id="lab-remake" name="remakeReason" value="${esc(e.remakeReason || '')}" maxlength="200" autocomplete="off"></div></div>
+<div class="tdc-field"><label for="lab-notes">Notes</label><textarea id="lab-notes" name="notes" rows="3" maxlength="4000">${esc(e.notes || '')}</textarea></div>
+${lists.join('')}
+<div class="tdc-btn-row"><button class="tdc-btn tdc-btn-primary" type="submit">Save details</button>${inHouse ? '<span class="tdc-help">Changing the case type changes the steps below.</span>' : ''}</div>
+</form></section>`;
+}
+
+function materialsFor(settings, t) {
+  const { DEFAULT_MATCATS, DEF_MAT } = require('./library');
+  const cats = Array.isArray(settings.matcats) && settings.matcats.length ? settings.matcats : DEFAULT_MATCATS;
+  const want = t && DEF_MAT[t.id] ? DEF_MAT[t.id][0] : null;
+  return cats.filter((cat) => !want || !want.length || want.includes(cat.id)).flatMap((cat) => cat.items);
+}
+
+function checklistCard(who, c, e, tz, inHouse) {
+  const b = esc(who.base);
+  if (!e.steps.length) return `<section class="tdc-card"><h3>${inHouse ? 'Steps' : 'Lab steps'}</h3><p class="tdc-help">${inHouse ? 'Pick a case type above to get its steps.' : 'No steps set up for outside labs.'}</p></section>`;
+  const done = e.steps.filter((s) => s.done).length;
+  return `<section class="tdc-card"><h3>${inHouse ? 'Steps' : 'Lab steps'} <span class="tdc-gcount">${done}/${e.steps.length}</span></h3>
+<ul class="lab-checklist">${e.steps.map((s, i) => `<li><form method="post" action="${b}/case/${c.labCaseNum}/check"><input type="hidden" name="i" value="${i}"><input type="hidden" name="l" value="${esc(s.l)}"><input type="hidden" name="done" value="${s.done ? '0' : '1'}">
+<button class="lab-check" type="submit" aria-pressed="${s.done ? 'true' : 'false'}"><span data-icon="${s.done ? 'check' : 'pending'}"></span><span>${esc(s.l)}</span></button>${s.done ? `<small class="tdc-help">${esc(s.by || '')}${s.at ? ' · ' + esc(fmtStamp(s.at, tz)) : ''}</small>` : ''}</form></li>`).join('')}</ul></section>`;
+}
+
+function commsCard(who, c, e, tz) {
+  const b = esc(who.base);
+  return `<section class="tdc-card"><h3>Lab messages</h3>
+${e.comms.length ? `<ul class="lab-comms">${e.comms.slice().reverse().map((m) => `<li><small class="tdc-help">${esc(m.by || '')} · ${esc(fmtStamp(m.at, tz))}</small><p>${esc(m.text)}</p></li>`).join('')}</ul>` : '<p class="tdc-help">Calls and emails with the lab, so everyone knows where the case is.</p>'}
+<form class="tdc-form" method="post" action="${b}/case/${c.labCaseNum}/comm"><div class="tdc-field"><label for="lab-comm">Add a message</label><textarea id="lab-comm" name="text" rows="2" maxlength="2000" required></textarea></div>
+<div class="tdc-btn-row"><button class="tdc-btn" type="submit">Add</button></div></form></section>`;
+}
+
+function historyCard(e, tz) {
+  if (!e.log || !e.log.length) return '';
+  return `<section class="tdc-card"><h3>History</h3><ul class="lab-history">${e.log.slice(-20).reverse().map((h) => `<li><small class="tdc-help">${esc(fmtStamp(h.at, tz))} · ${esc(h.by || '')}</small> ${esc(h.what)}</li>`).join('')}</ul></section>`;
+}
+
+function casePage(who, c, today, flash, extra = {}) {
   const b = esc(who.base);
   const cur = nextStep(c);
   const late = !c.received && c.due && c.due < today;
@@ -198,7 +283,8 @@ ${row('Received', esc(when(c.received, today)))}
 ${row('Checked', esc(when(c.checked, today)))}
 </dl>
 ${c.instructions ? `<h4>Instructions</h4><p class="lab-instructions">${esc(c.instructions)}</p>` : ''}
-</section>`);
+</section>
+${extra.e ? detailsCard(who, c, extra.e, extra.settings, extra.inHouse) + checklistCard(who, c, extra.e, extra.tz, extra.inHouse) + commsCard(who, c, extra.e, extra.tz) + historyCard(extra.e, extra.tz) : ''}`);
 }
 
 function confirmPage(who, c, s, today) {
@@ -223,7 +309,8 @@ function readForm(req, max = 4096) {
   });
 }
 
-function createApp({ secret, data, log = (l) => console.log(l), now = () => new Date() }) {
+function createApp({ secret, data, store, log = (l) => console.log(l), now = () => new Date() }) {
+  if (!store) throw new Error('createApp needs a store (lib/store.js).');
   const secretOf = typeof secret === 'function' ? secret : () => secret;
   if (typeof secret !== 'function' && (!secret || secret.length < 64)) throw new Error('MODULE_SECRET must be at least 64 hex characters (32 random bytes).');
   const pub = path.join(__dirname, '..', 'public');
@@ -254,31 +341,62 @@ function createApp({ secret, data, log = (l) => console.log(l), now = () => new 
     }
 
     if (p === '/' && req.method === 'GET') {
-      try { return send(res, 200, boardPage(who, await data.openCases(), today)); }
+      try { return send(res, 200, boardPage(who, await data.openCases(), today, store)); }
       catch (e) { if (e && (e.code === 'off' || e.code === 'paused')) return send(res, 200, pausedPage(who, e)); throw e; }
     }
 
-    const cm = /^\/case\/([1-9][0-9]{0,9})(\/step)?$/.exec(p);
+    const cm = /^\/case\/([1-9][0-9]{0,9})(?:\/(step|details|check|comm))?$/.exec(p);
     if (cm) {
       const num = Number(cm[1]);
+      const action = cm[2] || '';
       const tz = officeFromHeaders(req).tz || process.env.OFFICE_TZ || 'America/Los_Angeles';
       const notFound = () => send(res, 404, page(who, 'Not found', `<div class="tdc-card"><h1>Case not found</h1><p>Open Dental has no lab case with that number.</p><p><a href="${esc(who.base)}/">All cases</a></p></div>`));
+      const settings = store.settings();
+      const extraFor = (c) => {
+        const inHouse = X.isInHouse(c.lab, settings);
+        return { e: X.view(store.getCase(c.labCaseNum), settings, inHouse), settings, inHouse, tz };
+      };
+      const show = (status, c, flash) => send(res, status, casePage(who, c, today, flash, extraFor(c)));
+      const back = (what) => { res.writeHead(303, { Location: `/case/${num}?saved=${what}`, 'Cache-Control': 'no-store' }); return res.end(); };
+      const ctx = (c) => ({ settings, inHouse: X.isInHouse(c.lab, settings), by: who.name || who.user, at: now().getTime() });
       try {
-        if (!cm[2] && req.method === 'GET') {
+        if (!action && req.method === 'GET') {
           const c = await data.caseDetail(num);
           if (!c) return notFound();
           const done = STEPS.find((x) => x.step === url.searchParams.get('done'));
-          return send(res, 200, casePage(who, c, today, done ? { status: 'ok', html: `<strong>Saved in Open Dental.</strong>${esc(done.done)}` } : null));
+          const saved = { details: 'Details saved.', check: 'Checklist saved.', comm: 'Message added.' }[url.searchParams.get('saved')];
+          return show(200, c, done ? { status: 'ok', html: `<strong>Saved in Open Dental.</strong>${esc(done.done)}` } : saved ? { status: 'ok', html: `<strong>${saved}</strong>` } : null);
         }
-        if (cm[2] && req.method === 'POST') {
-          const form = await readForm(req);
-          const s = STEPS.find((x) => x.step === form.get('step'));
-          if (!s) return send(res, 400, page(who, 'Not saved', '<div class="tdc-card"><h1>Not saved</h1><p>Unknown step.</p></div>'));
+        if (action && req.method === 'POST') {
+          const form = await readForm(req, action === 'details' || action === 'comm' ? 16384 : 4096);
           const c = await data.caseDetail(num);
           if (!c) return notFound();
+
+          if (action === 'details' || action === 'check' || action === 'comm') {
+            // The tracker's own fields: saved here (lib/store.js), not in Open Dental.
+            try {
+              store.updateCase(num, (cur) => {
+                const x = ctx(c);
+                if (action === 'details') return X.applyDetails(cur, form, x).extras;
+                if (action === 'comm') return X.addComm(cur, form.get('text'), x);
+                const v = X.view(cur, settings, x.inHouse);
+                const i = Number(form.get('i'));
+                if (!Number.isInteger(i) || !v.steps[i] || v.steps[i].l !== form.get('l')) throw Object.assign(new Error('The checklist changed. Here it is now.'), { code: 'bad_input' });
+                return X.setChecked({ ...cur, steps: v.steps }, i, form.get('done') === '1', x).extras;
+              });
+            } catch (e) {
+              if (e && e.code === 'bad_input') return show(400, c, { status: 'warn', html: `<strong>Not saved.</strong>${esc(e.message)}` });
+              throw e;
+            }
+            log(JSON.stringify({ time: new Date().toISOString(), event: 'case_saved', what: action, case: num }));
+            return back(action);
+          }
+
+          const s = STEPS.find((x) => x.step === form.get('step'));
+          if (!s) return send(res, 400, page(who, 'Not saved', '<div class="tdc-card"><h1>Not saved</h1><p>Unknown step.</p></div>'));
           if (nextStep(c) !== s) {
             // Someone else already moved this case on (or the page was old): show it as it is now.
-            return send(res, 409, casePage(who, c, today, { status: 'warn', html: `<strong>Not changed.</strong>This case is already past that step, or a step before it is missing. Here it is as Open Dental has it now.` }));
+            return show(409, c, { status: 'warn', html: `<strong>Not changed.</strong>This case is already past that step, or a step before it is missing. Here it is as Open Dental has it now.` });
           }
           if (form.get('confirm') !== 'yes') return send(res, 200, confirmPage(who, c, s, today));
           try {
@@ -286,7 +404,7 @@ function createApp({ secret, data, log = (l) => console.log(l), now = () => new 
           } catch (e) {
             log(JSON.stringify({ time: new Date().toISOString(), event: 'step_failed', step: s.step, code: (e && e.code) || 'error' }));
             const fresh = await data.caseDetail(num).catch(() => c);
-            return send(res, 502, casePage(who, fresh || c, today, { status: 'alert', html: `<strong>Not saved in Open Dental.</strong>${esc((e && e.message) || 'Try again in a moment.')}` }));
+            return show(502, fresh || c, { status: 'alert', html: `<strong>Not saved in Open Dental.</strong>${esc((e && e.message) || 'Try again in a moment.')}` });
           }
           log(JSON.stringify({ time: new Date().toISOString(), event: 'step_saved', step: s.step, case: num }));
           res.writeHead(303, { Location: `/case/${num}?done=${s.step}`, 'Cache-Control': 'no-store' });
