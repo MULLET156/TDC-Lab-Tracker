@@ -155,3 +155,13 @@ test('without LAB_SYNC_SECRET on the gateway the import says so and matches by d
   assert.match(r.text, /needs LAB_SYNC_SECRET/);
   assert.match(r.text, /<strong>2<\/strong>/);
 });
+
+test('the import remembers which Hostinger case became which Open Dental case (ids only)', async () => {
+  await upload(backup());
+  const ready = await waitReady();
+  const jobId = /name="job" value="([0-9a-f]+)"/.exec(ready.text)[1];
+  await call(mod.port, 'POST', '/settings/import/apply', { roles: 'admin', form: { job: jobId } });
+  assert.deepStrictEqual(mod.store.settings().importedIds, { 'od-aaaaaaaaaaaaaaaaaaaaaaaa': 701, x1: 703 });
+  const page = await call(mod.port, 'GET', '/settings', { roles: 'admin' });
+  assert.match(page.text, /Photos from the Hostinger app/);
+});

@@ -57,3 +57,30 @@ test('malformed photo paths are not found', async () => {
   assert.strictEqual((await call(mod.port, 'GET', '/case/701/photo/../../lab.json')).status, 404);
   assert.strictEqual((await call(mod.port, 'GET', '/case/701/photo/ZZZZ')).status, 404);
 });
+
+test('photos from the Hostinger app go onto the imported cases, once', async () => {
+  mod.store.setSettings((s) => ({ ...s, importedIds: { 'hc-1': 701 } }));
+  const file = { app: 'tdc-lab-photos', version: 1, part: 1, parts: 1, photos: [
+    { id: 'hc-1~a', caseId: 'hc-1', src: 'data:image/png;base64,' + PNG.toString('base64'), at: 1, by: 'JT' },
+    { id: 'hc-2~a', caseId: 'hc-2', src: 'data:image/png;base64,' + PNG.toString('base64') },
+    { id: 'hc-1~b', caseId: 'hc-1', src: 'data:image/png;base64,PHN2Zz4=' },
+  ] };
+  const send = () => call(mod.port, 'POST', '/settings/photos', { roles: 'admin', file: { name: 'photos', filename: 'TDC lab photos.json', data: JSON.stringify(file) } });
+  let r = await send();
+  assert.strictEqual(r.status, 303);
+  let page = await call(mod.port, 'GET', '/settings?saved=1', { roles: 'admin' });
+  assert.match(page.text, /Photos: 1 added, 1 belong to cases that weren&#39;t imported, 1 couldn&#39;t be used\./);
+  assert.strictEqual(mod.photos.list(701).length, 1);
+  r = await send();
+  page = await call(mod.port, 'GET', '/settings?saved=1', { roles: 'admin' });
+  assert.match(page.text, /Photos: 0 added, 1 were already here/);
+  assert.strictEqual(mod.photos.list(701).length, 1);
+  assert.strictEqual((await call(mod.port, 'POST', '/settings/photos', { roles: 'front', file: { name: 'photos', filename: 'x.json', data: '{}' } })).status, 403);
+});
+
+test('the photos import needs the cases imported first, and the right file', async () => {
+  let r = await call(mod.port, 'POST', '/settings/photos', { roles: 'admin', file: { name: 'photos', filename: 'x.json', data: JSON.stringify({ app: 'tdc-lab-photos', version: 1, photos: [] }) } });
+  assert.match(r.text, /Import the cases first/);
+  r = await call(mod.port, 'POST', '/settings/photos', { roles: 'admin', file: { name: 'photos', filename: 'x.json', data: '{"app":"tdc-lab-cases"}' } });
+  assert.match(r.text, /isn't a Lab Tracker photos file/);
+});

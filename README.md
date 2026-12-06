@@ -91,6 +91,8 @@ Edit the files and push to `main`. `config.php` and the database are never touch
 
 Use **Setup → Backup, import & export → Full backup** regularly and keep the file somewhere safe. It contains patient details and lab website passwords, so store it securely. Hostinger's own backups also cover the database.
 
+**Moving to the new Lab Tracker (module).** Two exports feed the module's **Settings → Import**: *Full backup (.json)* for the cases' own fields, then *Photos for the new Lab Tracker (.json)* for their photos (several files of about 20 MB if there are many; each photo carries only its case id, not its file name). Delete these files once they're imported.
+
 ## License
 
 Copyright © 2026 Ryan A. Millet. **All rights reserved.** The code is public so it can be read, but it may not be copied, changed, sold or used without written permission. See [LICENSE](LICENSE).

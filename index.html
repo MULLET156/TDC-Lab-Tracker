@@ -1887,7 +1887,7 @@ function viewSetup(){
   ${tilesHTML()}
   <div class="sechead"><h2>Backup, import & export</h2></div>
   <div class="card">
-    <div class="f"><span class="lbl">Export</span><div class="actions">${S.dl?`<button class="btn" data-expjson>Full backup (.json)</button><button class="btn" data-expcsv>Cases spreadsheet (.csv)</button><button class="btn" data-explabs>Labs (.csv)</button>`:'<span class="hint">Downloads aren\'t available in this view.</span>'}</div></div>
+    <div class="f"><span class="lbl">Export</span><div class="actions">${S.dl?`<button class="btn" data-expjson>Full backup (.json)</button><button class="btn" data-expcsv>Cases spreadsheet (.csv)</button><button class="btn" data-explabs>Labs (.csv)</button><button class="btn" data-expphotos>Photos for the new Lab Tracker (.json)</button>`:'<span class="hint">Downloads aren\'t available in this view.</span>'}</div></div>
     <div class="f"><span class="lbl">Import</span><p class="hint">Choose a full backup (.json) to restore it, or a spreadsheet (.csv) of cases with columns like Patient #, Patient, Case type, Made by, Teeth, Shade, Due, Status, Notes. You'll see what changes before anything is saved.</p>
       <div class="actions"><button class="btn" type="button" data-pick="import">Choose file…</button></div>${imp}</div>
   </div>
@@ -2033,6 +2033,14 @@ const CASE_COLS=()=>[["Patient #",c=>c.chart],["Patient",c=>c.patient],["Date of
   ["Due",c=>c.due],["Delivery appointment",c=>c.seat],["Status",c=>STAGE[stage(c)]],["Steps done",c=>{const s=c.steps||[];return s.filter(x=>x.done).length+"/"+s.length}],["Next step",c=>(nextStep(c)||{}).l],
   ["Doctor",c=>c.doctor],["Rush",c=>c.rush?"Yes":""],["Remake",c=>c.remake?"Yes":""],["Remake reason",c=>c.remakeReason],["Lab case #",c=>c.labNo],["Tracking #",c=>c.tracking],["Lab fee",c=>c.fee],["Date sent",c=>c.sentAt],["Lab communication",c=>(c.comms||[]).map(x=>`${fmtDT(x.at)} ${x.by||"?"}: ${x.text}`).join(" | ")],["Notes",c=>c.notes],["Created",c=>c.createdAt?iso(new Date(c.createdAt)):""],["Created by",c=>c.createdBy],["Steps checked off (who, when)",c=>(c.steps||[]).filter(s=>s.done).map(s=>`${s.l}: ${s.by||"?"}${s.at?" "+fmtDT(s.at):""}`).join("; ")],["Delivered",c=>c.deliveredAt]];
 const LAB_COLS=[["Lab","name"],["Contact person","contact"],["Phone","phone"],["Email","email"],["Website","website"],["Account #","account"],["Portal username","portal"],["Turnaround (days)","turnaround"],["Address","address"],["Notes","notes"]];
+/* Photos for the new Lab Tracker module (Dental Office Suite): every case's photos, in files
+   of about 20 MB, each photo with its case id only (no file names, which can hold names). */
+async function expPhotos(){if(!S.db)return;toast("Collecting photos…");const files=[];let cur=[],size=0;
+  for(const c of S.cases){let s;try{s=await S.db.collection("photos").where("caseId","==",c.id).get()}catch(e){continue}
+    for(const d of s.docs){const p=d.data();if(!PH_OK(p.src))continue;const item={id:d.id,caseId:p.caseId,src:p.src,at:p.at||0,by:String(p.by||"").slice(0,20)};
+      if(size+p.src.length>20e6&&cur.length){files.push(cur);cur=[];size=0}cur.push(item);size+=p.src.length}}
+  if(cur.length)files.push(cur);if(!files.length){toast("No photos to export.");return}
+  for(let i=0;i<files.length;i++)await save(`TDC lab photos ${todayISO()}${files.length>1?` (${i+1} of ${files.length})`:""}.json`,JSON.stringify({app:"tdc-lab-photos",version:1,exportedAt:new Date().toISOString(),part:i+1,parts:files.length,photos:files[i]}))}
 async function save(filename,data){try{await S.dl.save({filename,data});toast("Exported")}catch(e){if(!e||e.code!=="declined")toast("Export isn't available here.")}}
 function parseCSV(t){
   t=t.replace(/^﻿/,"");const rows=[];let row=[],cell="",q=false;
@@ -2220,6 +2228,7 @@ if(ds.freeupGo!==undefined){runFreeUp(b);return}
   if(ds.delcasesGo!==undefined){runDelCases(b);return}
   if(ds.expjson!==undefined){const strip=o=>JSON.parse(JSON.stringify(o));save(`TDC lab cases backup ${todayISO()}.json`,JSON.stringify({app:"tdc-lab-cases",version:1,exportedAt:new Date().toISOString(),team:S.team,types:{types:TYPES(),outSteps:OUTSTEPS(),fieldDefs:FDEFS()},lists:listsNow(),colors:S.colors,labs:strip(S.labs),cases:strip(S.cases)},null,2));return}
   if(ds.expcsv!==undefined){const rows=S.cases.slice().sort((a,b)=>(a.due||"9999").localeCompare(b.due||"9999"));const cols=CASE_COLS();save(`TDC lab cases ${todayISO()}.csv`,[cols.map(c=>csvCell(c[0])).join(","),...rows.map(r=>cols.map(([,f])=>csvCell(f(r))).join(","))].join("\r\n"));return}
+  if(ds.expphotos!==undefined){expPhotos();return}
   if(ds.explabs!==undefined){save(`TDC labs ${todayISO()}.csv`,[LAB_COLS.map(c=>csvCell(c[0])).join(","),...S.labs.map(l=>LAB_COLS.map(([,k])=>csvCell(l[k])).join(","))].join("\r\n"));return}
 });
 document.addEventListener("toggle",ev=>{const d=ev.target;if(d.matches&&d.matches("details.optcard")){d.open?S.openO.add(d.dataset.opt):S.openO.delete(d.dataset.opt);return}if(d.matches&&d.matches("details.labcard")){d.open?S.openL.add(d.dataset.lab):S.openL.delete(d.dataset.lab);return}if(d.matches&&d.matches("details.tcard")){d.open?S.openT.add(d.dataset.tid):S.openT.delete(d.dataset.tid)}},true);
