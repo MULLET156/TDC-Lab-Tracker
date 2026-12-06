@@ -10,6 +10,7 @@ const { verifyTdcRequest, hasRole, officeFromHeaders } = require('./tdc-verify')
 const X = require('./extras');
 const IMP = require('./importer');
 const { readMultipart } = require('./multipart');
+const SET = require('./settings-edit');
 const { FIELDS, GROUPS, SHADES } = require('./library');
 
 const VERSION = require('../package.json').version;
@@ -282,7 +283,7 @@ function detailsCard(who, c, e, settings, inHouse) {
     const f = FIELDS[k]; const v = e.fields[k] || ''; const id = `lab-f-${k}`;
     if (f.opts) return `<div class="tdc-field"><label for="${id}">${esc(f.label)}</label><select id="${id}" name="f_${k}"><option value="">—</option>${f.opts.map((o) => `<option${o === v ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select></div>`;
     let list = '';
-    const items = k === 'material' ? materialsFor(settings, t) : k === 'shade' ? SHADES : f.list;
+    const items = k === 'material' ? materialsFor(settings, t) : k === 'shade' ? (Array.isArray(settings.shades) && settings.shades.length ? settings.shades : SHADES) : f.list;
     if (items && items.length) { list = ` list="${id}-list"`; lists.push(`<datalist id="${id}-list">${items.map((o) => `<option value="${esc(o)}">`).join('')}</datalist>`); }
     return `<div class="tdc-field"><label for="${id}">${esc(f.label)}</label><input id="${id}" name="f_${k}" value="${esc(v)}"${list}${f.num ? ' inputmode="decimal"' : ''}${f.ph ? ` placeholder="${esc(f.ph)}"` : ''} maxlength="120" autocomplete="off"></div>`;
   }).join('');
@@ -442,11 +443,48 @@ function newConfirmPage(who, pat, form, labName, docName, appt, typeName, today)
 
 // ---------- Settings → Import from the Hostinger app (owner and admin) ----------
 
-function settingsPage(who, store, job) {
+function typeForm(b, t, add) {
+  const fieldBoxes = Object.entries(FIELDS).map(([k, f]) => `<label class="tdc-check"><input type="checkbox" name="f_${k}"${t && t.fields.includes(k) ? ' checked' : ''}> ${esc(f.label)}</label>`).join('');
+  return `<form class="tdc-form" method="post" action="${b}/settings/save"><input type="hidden" name="what" value="${add ? 'addtype' : 'type'}">${t && !add ? `<input type="hidden" name="id" value="${esc(t.id)}">` : ''}
+<div class="lab-grid"><div class="tdc-field"><label>Name<input name="name" value="${esc(t ? t.name : '')}" maxlength="80" required autocomplete="off"></label></div>
+<div class="tdc-field"><label>Group<select name="group">${GROUPS.map((g) => `<option${t && t.group === g ? ' selected' : ''}>${esc(g)}</option>`).join('')}</select></label></div></div>
+<div class="tdc-field"><label>Steps, one per line (in-house cases)<textarea name="steps" rows="${Math.max(3, Math.min(10, ((t && t.steps.length) || 3) + 1))}" maxlength="5000">${esc(t ? t.steps.join('\n') : '')}</textarea></label></div>
+<fieldset class="lab-fields"><legend>Details asked for</legend>${fieldBoxes}</fieldset>
+<div class="tdc-btn-row"><button class="tdc-btn tdc-btn-primary" type="submit">${add ? 'Add case type' : 'Save'}</button></div></form>${t && !add ? `<form method="post" action="${b}/settings/save"><input type="hidden" name="what" value="deltype"><input type="hidden" name="id" value="${esc(t.id)}"><button class="tdc-btn" type="submit" data-status="alert">Remove ${esc(t.name)}</button></form>` : ''}`;
+}
+
+function listsCards(who, st, doctors) {
+  const b = esc(who.base);
+  const cur = SET.current(st);
+  const reset = (part, on) => (on ? `<form method="post" action="${b}/settings/save" class="lab-inline-form"><input type="hidden" name="what" value="reset"><input type="hidden" name="part" value="${part}"><button class="tdc-btn" type="submit">Back to the standard list</button></form>` : '');
+  return `<h3 class="tdc-gh"><span>Case types</span><span class="tdc-gcount">${cur.types.length}</span></h3>
+<section class="tdc-card"><p class="tdc-help">The case types staff pick from, their steps (the checklist for in-house cases) and the details each one asks for. Changing a type's steps changes the checklist on cases that pick it from now on; cases already made keep theirs.</p>
+${GROUPS.map((g) => { const list = cur.types.filter((t) => (t.group || 'Other') === g); return list.length ? `<h4>${esc(g)}</h4>${list.map((t) => `<details class="lab-type"><summary><strong>${esc(t.name)}</strong> <span class="tdc-help">${t.steps.length} steps</span></summary>${typeForm(b, t)}</details>`).join('')}` : ''; }).join('')}
+<details class="lab-type"><summary><strong>Add a case type</strong></summary>${typeForm(b, null, true)}</details>
+${reset('types', Array.isArray(st.types))}</section>
+<h3 class="tdc-gh"><span>Outside-lab steps</span></h3>
+<section class="tdc-card"><form class="tdc-form" method="post" action="${b}/settings/save"><input type="hidden" name="what" value="outsteps">
+<div class="tdc-field"><label>Checklist for cases at an outside lab, one per line<textarea name="steps" rows="4" maxlength="3000">${esc(cur.outSteps.join('\n'))}</textarea></label><p class="tdc-help">Sent, received and checked are kept in Open Dental (the steps at the top of each case), so they aren't needed here.</p></div>
+<div class="tdc-btn-row"><button class="tdc-btn tdc-btn-primary" type="submit">Save</button></div></form>${reset('outsteps', Array.isArray(st.outSteps))}</section>
+<h3 class="tdc-gh"><span>Materials</span></h3>
+<section class="tdc-card"><form class="tdc-form" method="post" action="${b}/settings/save"><input type="hidden" name="what" value="materials">
+<div class="lab-grid">${cur.matcats.map((c) => `<div class="tdc-field"><label>${esc(c.name)}, one per line<textarea name="m_${esc(c.id)}" rows="6" maxlength="10000">${esc(c.items.join('\n'))}</textarea></label></div>`).join('')}</div>
+<div class="tdc-btn-row"><button class="tdc-btn tdc-btn-primary" type="submit">Save</button></div></form>${reset('materials', Array.isArray(st.matcats))}</section>
+<h3 class="tdc-gh"><span>Shades</span></h3>
+<section class="tdc-card"><form class="tdc-form" method="post" action="${b}/settings/save"><input type="hidden" name="what" value="shades">
+<div class="tdc-field"><label>Shades, one per line<textarea name="shades" rows="5" maxlength="2000">${esc(cur.shades.join('\n'))}</textarea></label></div>
+<div class="tdc-btn-row"><button class="tdc-btn tdc-btn-primary" type="submit">Save</button></div></form>${reset('shades', Array.isArray(st.shades))}</section>
+<h3 class="tdc-gh"><span>Default doctor</span></h3>
+<section class="tdc-card"><form class="tdc-form" method="post" action="${b}/settings/save"><input type="hidden" name="what" value="doctor">
+<div class="tdc-field"><label>Picked first on New case<select name="doctor"><option value="">None</option>${doctors.map((d) => `<option value="${d.provNum}"${d.provNum === cur.defaultDoctor ? ' selected' : ''}>${esc(d.name)}</option>`).join('')}</select></label></div>
+<div class="tdc-btn-row"><button class="tdc-btn tdc-btn-primary" type="submit">Save</button></div></form></section>`;
+}
+
+function settingsPage(who, store, job, doctors = [], flash = null) {
   const b = esc(who.base);
   const st = store.settings();
   const n = Object.keys(store.allCases()).length;
-  return page(who, 'Settings', `<header class="tdc-pagehead"><h2><span data-icon="settings"></span>Settings</h2></header>
+  return page(who, 'Settings', `${flash ? `<div class="tdc-callout" data-status="${flash.status}" role="status"><span data-icon="${flash.status === 'ok' ? 'check' : 'alert'}"></span><div>${flash.html}</div></div>` : ''}<header class="tdc-pagehead"><h2><span data-icon="settings"></span>Settings</h2></header>
 <section class="tdc-card"><h3>Import from the Hostinger app</h3>
 <p>Brings the Hostinger Lab Tracker's own fields (case type, teeth, details, checklist, notes, lab messages and history) into this module, matched to Open Dental's lab cases. Names and other patient details aren't copied: they come from Open Dental. Lab website logins aren't copied.</p>
 <dl class="tdc-details"><div><dt>Cases with tracker fields here</dt><dd>${n}</dd></div><div><dt>Case types</dt><dd>${st.types ? `${st.types.length} (imported)` : 'The standard list'}</dd></div>${st.importedAt ? `<div><dt>Last import</dt><dd>${esc(new Date(st.importedAt).toISOString().slice(0, 10))}</dd></div>` : ''}</dl>
@@ -454,7 +492,8 @@ ${job && job.state !== 'done' ? `<p><a class="tdc-btn tdc-btn-primary" href="${b
 <form class="tdc-form" method="post" action="${b}/settings/import" enctype="multipart/form-data">
 <div class="tdc-field"><label for="lab-backup">Backup file (.json)</label><input id="lab-backup" type="file" name="backup" accept=".json,application/json" required></div>
 <div class="tdc-btn-row"><button class="tdc-btn tdc-btn-primary" type="submit">Check the file</button></div></form>`}
-</section>`);
+</section>
+${listsCards(who, st, doctors)}`);
 }
 
 function importPage(who, job, today) {
@@ -505,6 +544,7 @@ function readForm(req, max = 4096) {
 function createApp({ secret, data, store, log = (l) => console.log(l), now = () => new Date() }) {
   if (!store) throw new Error('createApp needs a store (lib/store.js).');
   let job = null; // the import being checked (Settings → Import), in memory only
+  const lastSaved = new Map(); // user → the last Settings message, shown once after the redirect
   const secretOf = typeof secret === 'function' ? secret : () => secret;
   if (typeof secret !== 'function' && (!secret || secret.length < 64)) throw new Error('MODULE_SECRET must be at least 64 hex characters (32 random bytes).');
   const pub = path.join(__dirname, '..', 'public');
@@ -610,7 +650,31 @@ function createApp({ secret, data, store, log = (l) => console.log(l), now = () 
     if (p === '/settings' || p.startsWith('/settings/')) {
       if (!hasRole(who, ADMIN_ROLES)) return send(res, 403, page(who, 'Not allowed', '<div class="tdc-card"><h1>Not allowed</h1><p>Only owners and admins can change the Lab Tracker\'s settings.</p></div>'));
       if (job && Date.now() - job.startedAt > 60 * 60 * 1000) job = null; // the file is kept in memory for an hour at most
-      if (p === '/settings' && req.method === 'GET') return send(res, 200, settingsPage(who, store, job));
+      const doctorsSafe = () => data.doctors().catch(() => []);
+      if (p === '/settings' && req.method === 'GET') {
+        const msg = url.searchParams.get('saved') && lastSaved.get(who.user);
+        return send(res, 200, settingsPage(who, store, job, await doctorsSafe(), msg ? { status: 'ok', html: `<strong>${esc(msg)}</strong>` } : null));
+      }
+      if (p === '/settings/save' && req.method === 'POST') {
+        const form = await readForm(req, 65536);
+        if (form.get('what') === 'deltype' && form.get('confirm') !== 'yes') {
+          const t = SET.current(store.settings()).types.find((x) => x.id === form.get('id'));
+          if (t) {
+            return send(res, 200, page(who, 'Confirm', `<section class="tdc-card tdc-dialog lab-confirm" role="alertdialog" aria-labelledby="lab-confirm-title"><h2 id="lab-confirm-title" class="tdc-dtitle">Remove ${esc(t.name)}?</h2><p>Staff won't be able to pick it any more. Cases that have it keep their checklist.</p>
+<form method="post" action="${esc(who.base)}/settings/save"><input type="hidden" name="what" value="deltype"><input type="hidden" name="id" value="${esc(t.id)}"><input type="hidden" name="confirm" value="yes"><div class="tdc-btn-row"><button class="tdc-btn tdc-btn-primary" type="submit">Yes, remove it</button> <a class="tdc-btn" href="${esc(who.base)}/settings">Cancel</a></div></form></section>`));
+          }
+        }
+        let r;
+        try { r = SET.applySettings(store.settings(), String(form.get('what') || ''), form, { doctors: await doctorsSafe() }); } catch (e) {
+          if (e && e.code === 'bad_input') return send(res, 400, settingsPage(who, store, job, await doctorsSafe(), { status: 'warn', html: `<strong>Not saved.</strong>${esc(e.message)}` }));
+          throw e;
+        }
+        store.setSettings(() => r.settings);
+        log(JSON.stringify({ time: new Date().toISOString(), event: 'settings_saved', what: String(form.get('what')) }));
+        lastSaved.set(who.user, r.message);
+        res.writeHead(303, { Location: '/settings?saved=1', 'Cache-Control': 'no-store' });
+        return res.end();
+      }
       if (p === '/settings/import' && req.method === 'GET') return send(res, 200, importPage(who, job, today));
       if (p === '/settings/import' && req.method === 'POST') {
         let up;
