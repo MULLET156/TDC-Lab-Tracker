@@ -368,7 +368,9 @@ function casePage(who, c, today, flash, extra = {}) {
 <input type="hidden" name="step" value="${cur.step}">
 <button class="tdc-btn tdc-btn-primary" type="submit">${esc(cur.button)}</button>
 <p class="tdc-help">You'll be asked to confirm. It's saved in Open Dental with today's date and time.</p>
-</form>` : `<div class="tdc-callout" data-status="ok" role="status"><span data-icon="check"></span><div><strong>Ready to deliver.</strong>Checked ${esc(when(c.checked, today))}.</div></div>${noteAppt(c, today) ? `<form class="lab-step" method="post" action="${b}/case/${c.labCaseNum}/note"><button class="tdc-btn" type="submit">Add the ready note to the seat appointment</button><p class="tdc-help">Adds "Lab case ready to deliver" to the appointment's note in Open Dental, once.</p></form>` : ''}`;
+</form>` : `<div class="tdc-callout" data-status="ok" role="status"><span data-icon="check"></span><div><strong>Ready to deliver.</strong>Checked ${esc(when(c.checked, today))}.</div></div>${noteAppt(c, today) ? `<form class="lab-step" method="post" action="${b}/case/${c.labCaseNum}/note"><button class="tdc-btn" type="submit">Add the ready note to the seat appointment</button><p class="tdc-help">Adds "Lab case ready to deliver" to the appointment's note in Open Dental, once.</p></form>` : ''}${extra.e ? (extra.e.delivered
+    ? `<form class="lab-step" method="post" action="${b}/case/${c.labCaseNum}/delivered"><input type="hidden" name="on" value="0"><p><strong>Delivered</strong> ${esc(fmtStamp(extra.e.delivered, extra.tz))}. It's off the board.</p><button class="tdc-btn" type="submit">Put it back on the board</button></form>`
+    : `<form class="lab-step" method="post" action="${b}/case/${c.labCaseNum}/delivered"><input type="hidden" name="on" value="1"><button class="tdc-btn" type="submit">Mark delivered</button><p class="tdc-help">Takes it off the board now. A case whose seat appointment is set Complete in Open Dental goes off by itself.</p></form>`) : ''}`;
   return page(who, c.patient, `${flash ? `<div class="tdc-callout" data-status="${flash.status}" role="status"><span data-icon="${flash.status === 'ok' ? 'check' : 'alert'}"></span><div>${flash.html}</div></div>` : ''}
 <header class="tdc-pagehead"><h2><span data-icon="flask"></span>${esc(c.patient)}</h2><a class="tdc-btn" href="${b}/case/${c.labCaseNum}/label"><span data-icon="grid"></span>Case label</a><a class="tdc-btn" href="${b}/case/${c.labCaseNum}/slip" target="_blank" rel="noopener"><span data-icon="list"></span>Lab slip (PDF)</a>${late ? '<span class="tdc-badge-alert">Late</span>' : ''}<p class="tdc-help">${esc(c.lab || 'Lab case')}${c.doctor ? ' · ' + esc(c.doctor) : ''}</p></header>
 <section class="tdc-card">
@@ -640,6 +642,8 @@ function readForm(req, max = 4096) {
 function createApp({ secret, data, store, photos, log = (l) => console.log(l), now = () => new Date() }) {
   if (!store) throw new Error('createApp needs a store (lib/store.js).');
   if (!photos) throw new Error('createApp needs photos (lib/photos.js).');
+  // Marked delivered in the tracker (a checked case with no seat appointment to complete): off the board.
+  const notDelivered = (cases) => cases.filter((c) => !(c.checked && (store.getCase(c.labCaseNum) || {}).delivered));
   let job = null; // the import being checked (Settings → Import), in memory only
   const lastSaved = new Map(); // user → the last Settings message, shown once after the redirect
   const secretOf = typeof secret === 'function' ? secret : () => secret;
@@ -664,7 +668,7 @@ function createApp({ secret, data, store, photos, log = (l) => console.log(l), n
     const t = /^\/tiles\/(due-week|late|to-check)$/.exec(p);
     if (t && req.method === 'GET') {
       try {
-        return json(res, 200, tileFor(t[1], await data.openCases(), today));
+        return json(res, 200, tileFor(t[1], notDelivered(await data.openCases()), today));
       } catch (e) {
         const off = e && e.code === 'off';
         return json(res, 200, { title: MANIFEST.tiles.find((x) => x.id === t[1]).title, value: off ? 'Switched off' : 'Paused', status: 'warn', items: [], link: '/', updated: new Date().toISOString() });
@@ -672,7 +676,7 @@ function createApp({ secret, data, store, photos, log = (l) => console.log(l), n
     }
 
     if (p === '/' && req.method === 'GET') {
-      try { return send(res, 200, boardPage(who, await data.openCases(), today, store, Object.fromEntries(url.searchParams))); }
+      try { return send(res, 200, boardPage(who, notDelivered(await data.openCases()), today, store, Object.fromEntries(url.searchParams))); }
       catch (e) { if (e && (e.code === 'off' || e.code === 'paused')) return send(res, 200, pausedPage(who, e)); throw e; }
     }
 
@@ -855,7 +859,7 @@ function createApp({ secret, data, store, photos, log = (l) => console.log(l), n
       return send(res, 404, page(who, 'Not found', '<div class="tdc-card"><h1>Not found</h1></div>'));
     }
 
-    const cm = /^\/case\/([1-9][0-9]{0,9})(?:\/(step|details|check|comm|note|photos|label|slip|link)|\/photo\/([0-9a-f]{16})(\/delete)?)?$/.exec(p);
+    const cm = /^\/case\/([1-9][0-9]{0,9})(?:\/(step|details|check|comm|note|photos|label|slip|link|delivered)|\/photo\/([0-9a-f]{16})(\/delete)?)?$/.exec(p);
     if (cm) {
       const num = Number(cm[1]);
       const action = cm[3] ? (cm[4] ? 'photodel' : 'photo') : cm[2] || '';
@@ -931,7 +935,7 @@ function createApp({ secret, data, store, photos, log = (l) => console.log(l), n
           const c = await data.caseDetail(num);
           if (!c) return notFound();
           const done = STEPS.find((x) => x.step === url.searchParams.get('done'));
-          const saved = { details: 'Details saved.', check: 'Checklist saved.', comm: 'Message added.', new: 'Case made in Open Dental.', photo: 'Photo added.', photodel: 'Photo deleted.', link: 'Cases linked.', unlink: 'Cases unlinked.' }[url.searchParams.get('saved')];
+          const saved = { details: 'Details saved.', check: 'Checklist saved.', comm: 'Message added.', new: 'Case made in Open Dental.', photo: 'Photo added.', photodel: 'Photo deleted.', link: 'Cases linked.', unlink: 'Cases unlinked.', delivered: 'Marked delivered. It\'s off the board.', undelivered: 'Back on the board.' }[url.searchParams.get('saved')];
           const nr = url.searchParams.get('note');
           const noteMsg = { added: ' The seat appointment\'s note now says it\'s ready to deliver.', there: ' The seat appointment\'s note already said it was ready.', failed: '' }[nr] ?? '';
           if (nr === 'failed') return show(200, c, { status: 'warn', html: `<strong>${done ? 'Saved in Open Dental, but the appointment note was not added.' : 'The appointment note was not added.'}</strong>${done ? esc(done.done) + ' ' : ''}Try "Add the ready note" below, or add it in Open Dental.` });
@@ -969,6 +973,15 @@ function createApp({ secret, data, store, photos, log = (l) => console.log(l), n
           const form = await readForm(req, action === 'details' || action === 'comm' ? 16384 : 4096);
           const c = await data.caseDetail(num);
           if (!c) return notFound();
+
+          if (action === 'delivered') {
+            const on = form.get('on') === '1';
+            if (on && !c.checked) return show(409, c, { status: 'warn', html: '<strong>Not yet.</strong>Mark the case checked first.' });
+            const by = who.name || who.user; const at = now().getTime();
+            store.updateCase(num, (cur) => ({ ...cur, delivered: on ? at : undefined, log: [...(cur.log || []), { at, by, what: on ? 'Marked delivered' : 'Back on the board (not delivered)' }].slice(-200) }));
+            log(JSON.stringify({ time: new Date().toISOString(), event: on ? 'delivered' : 'undelivered', case: num }));
+            return back(on ? 'delivered' : 'undelivered');
+          }
 
           if (action === 'link') {
             const other = Number(form.get('other'));

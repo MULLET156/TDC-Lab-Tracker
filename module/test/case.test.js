@@ -179,3 +179,18 @@ test('no note offered without a scheduled seat appointment', async () => {
   const r = await call(mod.port, 'POST', '/case/704/note', { form: {} });
   assert.strictEqual(r.status, 409);
 });
+
+test('mark delivered: off the board and the tiles, and back again', async () => {
+  assert.strictEqual((await call(mod.port, 'POST', '/case/701/delivered', { form: { on: '1' } })).status, 409); // not checked
+  let page = await call(mod.port, 'GET', '/case/705');
+  assert.match(page.text, /Mark delivered/);
+  let r = await call(mod.port, 'POST', '/case/705/delivered', { form: { on: '1' } });
+  assert.strictEqual(r.headers.location, '/case/705?saved=delivered');
+  assert.ok(mod.store.getCase(705).delivered);
+  assert.doesNotMatch((await call(mod.port, 'GET', '/')).text, /P\. Placeholder/);
+  page = await call(mod.port, 'GET', '/case/705?saved=delivered');
+  assert.match(page.text, /Put it back on the board/);
+  r = await call(mod.port, 'POST', '/case/705/delivered', { form: { on: '0' } });
+  assert.strictEqual(mod.store.getCase(705).delivered, undefined);
+  assert.match((await call(mod.port, 'GET', '/')).text, /P\. Placeholder/);
+});
