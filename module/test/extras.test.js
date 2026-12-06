@@ -139,3 +139,22 @@ test('an in-house case with no case type has no steps, so no meter', async () =>
   const r = await call(mod.port, 'GET', '/');
   assert.doesNotMatch(r.text.split('C. Mockford')[1].split('</a>')[0], /tdc-meter|steps/);
 });
+
+test('linked cases: two-way, only this patient\'s cases, chip on the board', async () => {
+  gw.api.cases[707] = { ...gw.api.cases[703], LabCaseNum: 707, LaboratoryNum: 1, DateTimeCreated: '2026-11-10 09:00:00' };
+  let page = await call(mod.port, 'GET', '/case/703');
+  assert.match(page.text, /<option value="707">No case type · Smile Lab · made Nov 10<\/option>/);
+  assert.doesNotMatch(page.text, /<option value="701">/); // another patient's case
+  assert.strictEqual((await call(mod.port, 'POST', '/case/703/link', { form: { other: '701', on: '1' } })).status, 400);
+  let r = await call(mod.port, 'POST', '/case/703/link', { form: { other: '707', on: '1' } });
+  assert.strictEqual(r.headers.location, '/case/703?saved=link');
+  assert.deepStrictEqual(mod.store.getCase(703).links, [707]);
+  assert.deepStrictEqual(mod.store.getCase(707).links, [703]);
+  page = await call(mod.port, 'GET', '/case/703?saved=link');
+  assert.match(page.text, /Cases linked/);
+  assert.match(page.text, /href="\/m\/lab\/case\/707">No case type · Smile Lab · made Nov 10<\/a>/);
+  assert.match((await call(mod.port, 'GET', '/')).text, /C\. Mockford[\s\S]*?<span class="tdc-chip">Linked<\/span>/);
+  r = await call(mod.port, 'POST', '/case/703/link', { form: { other: '707', on: '0' } });
+  assert.strictEqual(mod.store.getCase(703).links, undefined);
+  assert.strictEqual(mod.store.getCase(707).links, undefined);
+});
