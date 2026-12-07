@@ -46,17 +46,17 @@ test('tiles: JSON, at most 8 items, module-relative links, no HTML or birthdate-
 
 test('tiles count the right cases', async () => {
   const late = (await call(mod.port, 'GET', '/tiles/late')).json;
-  assert.strictEqual(late.value, '1 case');
+  assert.strictEqual(late.value, '2 cases'); // the in-house case isn't ready by its date either
   assert.strictEqual(late.status, 'alert');
   assert.match(late.items[0].text, /^B\. Sampleton · Smile Lab · was due Nov 13$/);
   assert.strictEqual(late.items[0].href, '/case/701');
   const week = (await call(mod.port, 'GET', '/tiles/due-week')).json;
   assert.strictEqual(week.value, '1 case');
   assert.match(week.items[0].text, /due Thu$/);
+  // received-not-checked is for outside labs only; the in-house case goes by its steps
   const check = (await call(mod.port, 'GET', '/tiles/to-check')).json;
-  assert.strictEqual(check.value, '1 case');
-  assert.strictEqual(check.status, 'warn');
-  assert.match(check.items[0].text, /^C\. Mockford · In-house · seat Wed$/);
+  assert.strictEqual(check.value, '0 cases');
+  assert.strictEqual(check.status, 'ok');
 });
 
 test('the board lists open cases in groups, with the shared look and no inline scripts', async () => {
@@ -65,7 +65,7 @@ test('the board lists open cases in groups, with the shared look and no inline s
   assert.match(r.text, /href="\/shared\/tdc\.css"/);
   assert.match(r.text, /data-module="lab"/);
   assert.doesNotMatch(r.text, /<script>|<script(?![^>]*\bsrc=)[^>]*>|\son[a-z]+=/i);
-  for (const g of ['Late', 'Received, not checked', 'At the lab', 'Not sent yet']) assert.match(r.text, new RegExp(`<span>${g}</span>`));
+  for (const g of ['Late', 'Ready to deliver', 'At the lab', 'Not sent yet']) assert.match(r.text, new RegExp(`<span>${g}</span>`));
   assert.match(r.text, /href="\/m\/lab\/case\/701"/);
 });
 

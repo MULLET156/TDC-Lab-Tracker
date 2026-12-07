@@ -128,10 +128,12 @@ test('board: checked cases wait under Ready to deliver until their seat appointm
 test('board: status tiles count and filter, as in the Hostinger app', async () => {
   let r = await call(mod.port, 'GET', '/');
   assert.match(r.text, /<form class="tdc-stats"/);
-  assert.match(r.text, /value="active" data-status="accent" aria-pressed="true" aria-label="Active: 5"/);
+  // Active = being made here (in-house, not ready); no tile pressed shows every open case
+  assert.match(r.text, /value="active" data-status="accent" aria-pressed="false" aria-label="Active: 1"/);
+  assert.match(r.text, /<h2><span data-icon="list"><\/span>Open cases<\/h2><span class="tdc-count">5 cases<\/span>/);
   assert.match(r.text, /value="out" data-status="info" aria-pressed="false" aria-label="Sent out: 2"/);
-  assert.match(r.text, /value="overdue" data-status="alert" aria-pressed="false" aria-label="Overdue: 1, 1 of them 911"><span class="tdc-stat-count">1<\/span>/);
-  assert.match(r.text, /<span class="tdc-stat-badge">1 911<\/span>/);
+  assert.match(r.text, /value="overdue" data-status="alert" aria-pressed="false" aria-label="Overdue: 2, 2 of them 911"><span class="tdc-stat-count">2<\/span>/);
+  assert.match(r.text, /<span class="tdc-stat-badge">2 911<\/span>/);
   assert.match(r.text, /value="ready" data-status="ok" aria-pressed="false" aria-label="Ready to deliver: 1"/);
   assert.match(r.text, /value="hold" data-status="new" aria-pressed="false" aria-label="On hold: 0"/);
   assert.match(r.text, /data-short="Ready"/);
@@ -251,4 +253,46 @@ test('cases cancelled in Open Dental (Cancelled column) are off the board and th
   assert.doesNotMatch(r.text, /V\. Voided/);
   const t = JSON.parse((await call(mod.port, 'GET', '/tiles/late')).text);
   assert.ok(!JSON.stringify(t).includes('Voided'));
+});
+
+test('made here: steps are the progress, Ready by, and "mark it ready" sets sent/received/checked in Open Dental', async () => {
+  // 704 is Smile Lab (outside); make a fresh in-house case from 703's lab with nothing recorded
+  gw.api.cases[703].DateTimeRecd = '0001-01-01 00:00:00';
+  gw.api.cases[703].DateTimeSent = '0001-01-01 00:00:00';
+  let page = await call(mod.port, 'GET', '/case/703');
+  assert.match(page.text, /Made here<\/span> Ready by/);
+  assert.doesNotMatch(page.text, /Mark sent to the lab/);
+  assert.match(page.text, /Pick a case type under Case details/);
+  await call(mod.port, 'POST', '/case/703/details', { form: { type: 'crown' } });
+  page = await call(mod.port, 'GET', '/case/703');
+  assert.match(page.text, /Step 1 of 6 · Next: Scan \/ prep scan/);
+  for (const [i, l] of mod.store.getCase(703).steps.map((x, j) => [j, x.l])) await call(mod.port, 'POST', '/case/703/check', { form: { i: String(i), l, done: '1' } });
+  page = await call(mod.port, 'GET', '/case/703');
+  assert.match(page.text, /Every step is done/);
+  let r = await call(mod.port, 'POST', '/case/703/step', { form: { step: 'ready' } });
+  assert.match(r.text, /Mark it ready in Open Dental\?/);
+  r = await call(mod.port, 'POST', '/case/703/step', { form: { step: 'ready', confirm: 'yes' } });
+  assert.strictEqual(r.status, 303);
+  assert.deepStrictEqual(gw.calls.filter((c) => c.method === 'PUT').map((c) => Object.keys(c.body)[0]), ['DateTimeSent', 'DateTimeRecd', 'DateTimeChecked']);
+  // on the board it's Ready to deliver, never "At the lab" / "Not sent yet"
+  const board = await call(mod.port, 'GET', '/');
+  assert.match(board.text, /<span>Ready to deliver<\/span><span class="tdc-gcount">2<\/span>/);
+});
+
+test('made here and received in Open Dental before the cut-off date: done (off the board)', async () => {
+  const real = mod.data.openCases;
+  mod.data.openCases = async () => (await real()).map((c) => (c.labCaseNum === 703 ? { ...c, created: '2026-09-15' } : c));
+  assert.doesNotMatch((await call(mod.port, 'GET', '/')).text, /C\. Mockford/);
+  await call(mod.port, 'POST', '/settings/save', { roles: 'admin', form: { what: 'donebefore', date: '' } });
+  assert.match((await call(mod.port, 'GET', '/')).text, /C\. Mockford/);
+});
+
+test('Settings: which Open Dental labs are made here', async () => {
+  let page = await call(mod.port, 'GET', '/settings', { roles: 'admin' });
+  assert.match(page.text, /value="In-house" checked> In-house/);
+  assert.match(page.text, /value="Smile Lab"> Smile Lab/);
+  await call(mod.port, 'POST', '/settings/save', { roles: 'admin', form: { what: 'inhouse', lab: 'Smile Lab' } });
+  assert.deepStrictEqual(mod.store.settings().inHouseLabs, ['Smile Lab']);
+  page = await call(mod.port, 'GET', '/case/701');
+  assert.match(page.text, /Made here/);
 });
