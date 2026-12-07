@@ -1,0 +1,35 @@
+name: Hostinger deploy
+# The old PHP app lives in hostinger/. Hostinger's Git auto-deploy follows the `hostinger`
+# branch, which holds hostinger/'s files at its top: this keeps that branch in step with main.
+# Hostinger then publishes it within a minute (only that branch, never the module).
+on:
+  push:
+    branches: [main]
+    paths: ["hostinger/**", ".github/workflows/hostinger-deploy.yml"]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: hostinger-deploy
+  cancel-in-progress: false
+jobs:
+  branch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Update the hostinger branch from hostinger/
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # One commit on top of the branch with hostinger/'s files at its root (no history rewrite).
+          git fetch origin hostinger:hostinger 2>/dev/null || true
+          TREE=$(git rev-parse "HEAD:hostinger")
+          if git rev-parse -q --verify hostinger >/dev/null; then
+            [ "$(git rev-parse hostinger^{tree})" = "$TREE" ] && { echo "The hostinger branch is already up to date."; exit 0; }
+            C=$(git commit-tree "$TREE" -p hostinger -m "Deploy ${GITHUB_SHA:0:7}: $(git log -1 --format=%s)")
+          else
+            C=$(git commit-tree "$TREE" -m "Deploy ${GITHUB_SHA:0:7}: $(git log -1 --format=%s)")
+          fi
+          git push origin "$C:refs/heads/hostinger"
+          echo "hostinger -> $C"

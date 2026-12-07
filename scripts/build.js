@@ -2,7 +2,7 @@
 'use strict';
 /**
  * Builds the office download used by the TrueNAS updater:
- *   dist/tdc-lab-tracker-<version>.tar.gz   package.json, server.js, lib/, public/, vendor/, scripts/runner.js, scripts/init.js
+ *   dist/lab-tracker-<version>.tar.gz   package.json, server.js, lib/, public/, vendor/, scripts/runner.js, scripts/init.js
  *   dist/SHA256SUMS                             its checksum
  * No tests, docs or fake data. Reproducible: fixed times and order.
  *   node scripts/build.js
@@ -27,7 +27,7 @@ function walk(dir, base = dir) {
 }
 
 const version = () => JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
-const tarName = () => `tdc-lab-tracker-${version()}.tar.gz`;
+const tarName = () => `lab-tracker-${version()}.tar.gz`;
 
 function buildTar() {
   const file = (n) => ({ name: n, data: fs.readFileSync(path.join(ROOT, n)) });

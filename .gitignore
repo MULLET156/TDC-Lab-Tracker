@@ -1,4 +1,5 @@
-config.php
-*.sqlite
-*.sql
-.DS_Store
+.env
+data/
+node_modules/
+*.log
+dist/

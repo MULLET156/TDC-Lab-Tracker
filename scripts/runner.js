@@ -32,7 +32,7 @@
  *   AUTO_UPDATE   on or off. Not set: update.json decides (default on)
  *   UPDATE_PIN    a version (1.2.3) to stay on. Wins over update.json's pin
  *   UPDATE_HOUR   0-23, default 3 (3 am)
- *   UPDATE_REPO   default MULLET156/TDC-Lab-Tracker
+ *   UPDATE_REPO   default MULLET156/lab-tracker
  *   UPDATE_API    default https://api.github.com (tests point this elsewhere)
  *   TDC_SHARED    default /config/shared (the Dashboard's folder for this module)
  *   PORT          default 3105 (for the /health check)
@@ -47,7 +47,7 @@ const { untar, safeName } = require('../lib/tar');
 const { loadEnv } = require('../lib/env');
 
 const BAKED = path.resolve(__dirname, '..');
-const NAME = 'tdc-lab-tracker';
+const NAME = 'lab-tracker';
 const VERSION_RE = /^\d+\.\d+\.\d+$/;
 
 function log(msg) {
@@ -76,7 +76,7 @@ function createRunner({ configDir, env = process.env, fetchImpl = globalThis.fet
   const sharedDir = env.TDC_SHARED || path.join(configDir, 'shared');
   const updateFile = path.join(sharedDir, 'update.json');
   const versionFile = path.join(sharedDir, 'version.json');
-  const repo = env.UPDATE_REPO || 'MULLET156/TDC-Lab-Tracker';
+  const repo = env.UPDATE_REPO || 'MULLET156/lab-tracker';
   const api = (env.UPDATE_API || 'https://api.github.com').replace(/\/+$/, '');
   const childEnv = { ...env, TDC_CONFIG: configDir, TDC_PARENT_PID: String(process.pid) };
   const ua = { 'User-Agent': `${NAME}-runner` };

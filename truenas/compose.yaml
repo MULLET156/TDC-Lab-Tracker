@@ -4,7 +4,7 @@
 # /config/shared/module.env.
 services:
   lab:
-    image: ghcr.io/mullet156/tdc-lab-tracker:latest
+    image: ghcr.io/mullet156/lab-tracker:latest
     restart: unless-stopped
     network_mode: host
     user: "568:568"

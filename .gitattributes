@@ -1,2 +1,5 @@
-module/** text eol=lf
-module/start.cmd text eol=crlf
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.woff2 binary
+*.png binary
+*.ico binary
