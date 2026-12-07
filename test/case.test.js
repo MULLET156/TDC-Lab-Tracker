@@ -194,3 +194,38 @@ test('mark delivered: off the board and the tiles, and back again', async () => 
   assert.strictEqual(mod.store.getCase(705).delivered, undefined);
   assert.match((await call(mod.port, 'GET', '/')).text, /P\. Placeholder/);
 });
+
+test('cancel: asks first, writes CANCELLED at the top of the instructions in Open Dental, off the board', async () => {
+  let r = await call(mod.port, 'POST', '/case/701/cancel', { form: { why: 'treatment changed' } });
+  assert.match(r.text, /Cancel this lab case\?/);
+  assert.match(r.text, /value="treatment changed"/);
+  assert.strictEqual(gw.calls.filter((c) => c.method === 'PUT').length, 0);
+  r = await call(mod.port, 'POST', '/case/701/cancel', { form: { why: 'treatment changed', confirm: 'yes' } });
+  assert.strictEqual(r.headers.location, '/case/701?saved=cancel');
+  const put = gw.calls.find((c) => c.method === 'PUT');
+  assert.strictEqual(put.path, '/labcases/701');
+  assert.strictEqual(put.body.Instructions, 'CANCELLED – treatment changed (2026-11-16, Jo Tester)\nZirconia crown #3, shade A2');
+  assert.ok(mod.store.getCase(701).cancelled);
+  assert.doesNotMatch((await call(mod.port, 'GET', '/')).text, /B\. Sampleton/);
+  const page = await call(mod.port, 'GET', '/case/701?saved=cancel');
+  assert.match(page.text, /Cancelled in Open Dental/);
+  assert.doesNotMatch(page.text, /name="step"|Cancel this case/);
+  // a second cancel changes nothing
+  await call(mod.port, 'POST', '/case/701/cancel', { form: { confirm: 'yes' } });
+  assert.strictEqual(gw.calls.filter((c) => c.method === 'PUT').length, 1);
+  assert.doesNotMatch(mod.logs.join('\n'), /treatment changed|Sampleton/);
+});
+
+test('cancel: a case already cancelled in Open Dental shows as cancelled', async () => {
+  gw.api.cases[704].Instructions = 'CANCELLED – TEST CASE';
+  const page = await call(mod.port, 'GET', '/case/704');
+  assert.match(page.text, /<strong>Cancelled\.<\/strong>/);
+});
+
+test('cancel: when Open Dental does not keep it, nothing is marked here', async () => {
+  gw.api.ignorePut = true;
+  const r = await call(mod.port, 'POST', '/case/702/cancel', { form: { confirm: 'yes' } });
+  assert.strictEqual(r.status, 502);
+  assert.match(r.text, /Not cancelled in Open Dental/);
+  assert.strictEqual((mod.store.getCase(702) || {}).cancelled, undefined);
+});
