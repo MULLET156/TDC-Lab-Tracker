@@ -1,17 +1,17 @@
 # Lab Tracker module for the office server (TrueNAS SCALE / Docker).
-# Published as ghcr.io/mullet156/tdc-lab-tracker (:<version> and :latest).
+# Published as ghcr.io/mullet156/lab-tracker (:<version> and :latest).
 #
 # It runs scripts/runner.js, which starts the Lab Tracker with the settings in /config/.env
 # and, once a day, installs newer regular releases from GitHub (checked, with automatic
 # rollback). In the one-file install it also follows the Dashboard's update.json and writes
 # version.json (/config/shared). Set AUTO_UPDATE=off to stay on the version in the image.
 #
-#   docker run --rm -v /srv/lab:/config ghcr.io/mullet156/tdc-lab-tracker node scripts/init.js /config
-#   docker run -d --name lab --network host --restart unless-stopped -v /srv/lab:/config ghcr.io/mullet156/tdc-lab-tracker
+#   docker run --rm -v /srv/lab:/config ghcr.io/mullet156/lab-tracker node scripts/init.js /config
+#   docker run -d --name lab --network host --restart unless-stopped -v /srv/lab:/config ghcr.io/mullet156/lab-tracker
 #
 # See docs/truenas.md.
 FROM node:22-alpine
-LABEL org.opencontainers.image.source="https://github.com/MULLET156/TDC-Lab-Tracker" \
+LABEL org.opencontainers.image.source="https://github.com/MULLET156/lab-tracker" \
       org.opencontainers.image.description="TDC Office module: Lab Tracker (built-ins only, self-updating)"
 WORKDIR /app
 COPY package.json server.js ./

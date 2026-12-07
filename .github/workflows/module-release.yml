@@ -1,13 +1,15 @@
 name: Module release
-# Every merge to main that touches module/ (after its tests): pushes the image
-# ghcr.io/mullet156/tdc-lab-tracker as :main and :sha-<commit>.
-# When module/package.json's version isn't released yet: also publishes release v<version> with
-# tdc-lab-tracker-<version>.tar.gz and SHA256SUMS, and the image as :<version> and :latest.
-# The office copy installs new releases by itself at night (module/scripts/runner.js).
+# Every merge to main that touches the module (after its tests): pushes the image
+# ghcr.io/mullet156/lab-tracker as :main and :sha-<commit>.
+# When package.json's version isn't released yet: also publishes release v<version> with
+# lab-tracker-<version>.tar.gz and SHA256SUMS, and the image as :<version> and :latest.
+# The office copy installs new releases by itself at night (scripts/runner.js).
+# For copies installed before the rename (2026-12-06) the release also carries the same file
+# as tdc-lab-tracker-<version>.tar.gz, and the old image name gets the same tags.
 on:
   push:
     branches: [main]
-    paths: ["module/**", ".github/workflows/module-release.yml"]
+    paths-ignore: ["hostinger/**", ".github/workflows/hostinger-deploy.yml", ".github/workflows/design-check.yml", "CLAUDE.md"]
   workflow_dispatch:
 permissions:
   contents: write
@@ -18,9 +20,6 @@ concurrency:
 jobs:
   release:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: module
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -40,6 +39,11 @@ jobs:
           fi
       - run: npm test
       - run: node scripts/build.js
+      - name: The same file under the old name, for copies installed before the rename
+        run: |
+          V=$(node -p "require('./package.json').version")
+          cp "dist/lab-tracker-$V.tar.gz" "dist/tdc-lab-tracker-$V.tar.gz"
+          (cd dist && sha256sum "tdc-lab-tracker-$V.tar.gz" >> SHA256SUMS)
       - name: Publish the release
         if: steps.tag.outputs.new == 'true'
         env:
@@ -52,10 +56,12 @@ jobs:
           TAG: ${{ steps.tag.outputs.tag }}
           NEW: ${{ steps.tag.outputs.new }}
         run: |
-          IMAGE=ghcr.io/mullet156/tdc-lab-tracker
           echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           TAGS="sha-${GITHUB_SHA:0:7}"
           if [ "${GITHUB_REF_NAME}" = "main" ]; then TAGS="$TAGS main"; fi
           if [ "$NEW" = "true" ]; then TAGS="$TAGS ${TAG#v} latest"; fi
-          docker build $(for t in $TAGS; do printf -- '-t %s:%s ' "$IMAGE" "$t"; done) .
-          for t in $TAGS; do docker push "$IMAGE:$t"; done
+          # lab-tracker is the name; tdc-lab-tracker keeps getting the same image until the install file moves over.
+          for IMAGE in ghcr.io/mullet156/lab-tracker ghcr.io/mullet156/tdc-lab-tracker; do
+            docker build $(for t in $TAGS; do printf -- '-t %s:%s ' "$IMAGE" "$t"; done) .
+            for t in $TAGS; do docker push "$IMAGE:$t"; done
+          done

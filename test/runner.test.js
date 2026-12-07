@@ -36,7 +36,7 @@ function release(version, { server } = {}) {
 
 /** Fake GitHub: /repos/x/releases/latest and the two downloads. */
 async function fakeGitHub(version, tgz, { badSum = false } = {}) {
-  const name = `tdc-lab-tracker-${version}.tar.gz`;
+  const name = `lab-tracker-${version}.tar.gz`;
   const sum = badSum ? '0'.repeat(64) : crypto.createHash('sha256').update(tgz).digest('hex');
   const srv = http.createServer((req, res) => {
     const base = `http://127.0.0.1:${srv.address().port}`;
