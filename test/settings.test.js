@@ -96,3 +96,23 @@ test('labs page: from Open Dental, with turnarounds, last year, and open cases',
   const man = JSON.parse((await call(mod.port, 'GET', '/manifest.json')).text);
   assert.deepStrictEqual(man.nav.map((n) => n.path), ['/', '/labs']);
 });
+
+test('clean up: old cases never seated are listed first, then marked delivered (no Open Dental change)', async () => {
+  const real = mod.data.openCases;
+  mod.data.openCases = async () => (await real()).map((c) => (c.labCaseNum === 704 ? { ...c, created: '2026-05-01' } : c));
+  let r = await call(mod.port, 'POST', '/settings/cleanup', { roles: 'admin', form: { months: '3' } });
+  assert.strictEqual(r.status, 200);
+  assert.match(r.text, /Old cases still on the board/);
+  const n = Number(/<span class="tdc-count">(\d+)<\/span>/.exec(r.text)[1]);
+  assert.strictEqual(n, 1);
+  assert.match(r.text, /D\. Dummer/);
+  assert.strictEqual(Object.keys(mod.store.allCases()).length, 0);
+  r = await call(mod.port, 'POST', '/settings/cleanup', { roles: 'admin', form: { months: '3', confirm: 'yes' } });
+  assert.strictEqual(r.status, 303);
+  const page = await call(mod.port, 'GET', '/settings?saved=1', { roles: 'admin' });
+  assert.match(page.text, new RegExp(`Marked ${n} old`));
+  assert.strictEqual(gw.calls.filter((c) => c.method === 'PUT' || c.method === 'POST').length, 0);
+  assert.strictEqual((await call(mod.port, 'POST', '/settings/cleanup', { roles: 'front', form: { months: '6' } })).status, 403);
+  assert.ok(mod.store.getCase(704).delivered);
+  assert.doesNotMatch((await call(mod.port, 'GET', '/')).text, /D\. Dummer/);
+});
