@@ -1,0 +1,241 @@
+/* TDC shared stylesheet — TDC-Office-Plan/brand/tdc-shared.css
+   ONE copy of this file lives in every TDC app (same name, next to index.html) and must match this file exactly.
+   Each app's design check fails when its copy differs. To change it: edit it here (Shared Design agent or Ryan),
+   then copy it into every app in the same evening. Rules: DESIGN.md §8–§10.
+   It uses each app's own colour variables (--surface, --line, --sunk, --muted, --accent, --pg, --ink or --fg, --bg),
+   so light and dark mode follow the app. */
+
+/* ---------- 1. Fonts, served by the app itself (fonts/ next to index.html). Never load fonts from another site. ---------- */
+@font-face{font-family:"Figtree";src:url(fonts/figtree.woff2) format("woff2");font-weight:300 900;font-style:normal;font-display:swap}
+@font-face{font-family:"Archivo";src:url(fonts/archivo.woff2) format("woff2");font-weight:100 900;font-stretch:62% 125%;font-style:normal;font-display:swap}
+@font-face{font-family:"JetBrains Mono";src:url(fonts/jetbrains-mono.woff2) format("woff2");font-weight:100 800;font-style:normal;font-display:swap}
+
+/* ---------- 2. Group headings (DESIGN.md §8 "Group headings") ----------
+   One look in every app: the heading sits ABOVE its card on the page background:
+   colour dot · NAME (Archivo, uppercase) · count pill · fold arrow ……… tools/totals on the right.
+   Markup: put class "tdc-gh" on the heading element, as a direct child of the list card; the rows that follow it
+   (up to the next tdc-gh) become that group's card. Optional: "tdc-gcount" on the count, "tdc-gsub" on a
+   second-level heading inside the card. Colour: set --gc (and --gc-soft) on the heading; default = page colour.
+   tdc-shared.js adds the fold arrow and remembers folded groups on this device. */
+html :has(> .tdc-gh){background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important;overflow:visible!important}
+html :has(> .tdc-gh) > :not(.tdc-gh){background-color:var(--surface)!important;border-left:1px solid var(--line)!important;border-right:1px solid var(--line)!important}
+html :has(> .tdc-gh) > :first-child:not(.tdc-gh),html .tdc-gh + :not(.tdc-gh){border-top:1px solid var(--line)!important;border-top-left-radius:10px!important;border-top-right-radius:10px!important}
+html :has(> .tdc-gh) > :not(.tdc-gh):has(+ .tdc-gh),html :has(> .tdc-gh) > :not(.tdc-gh):last-child{border-bottom:1px solid var(--line)!important;border-bottom-left-radius:10px!important;border-bottom-right-radius:10px!important}
+html .tdc-gh + :not(.tdc-gh):has(+ .tdc-gh){border-radius:10px!important}
+html .tdc-gh{--gc:var(--pg,var(--accent));display:flex!important;flex-wrap:wrap!important;align-items:center!important;justify-content:flex-start!important;gap:6px 10px!important;margin:22px 0 10px!important;padding:0 2px!important;min-height:36px!important;background:transparent!important;border:0!important;box-shadow:none!important;color:var(--ink,var(--fg))!important;font-family:"Archivo",var(--f-display,system-ui),sans-serif!important;font-stretch:85%!important;font-weight:700!important;font-size:19px!important;line-height:1.2!important;letter-spacing:.04em!important;text-transform:uppercase!important;cursor:pointer!important;user-select:none!important;-webkit-user-select:none!important}
+html .tdc-gh:first-child{margin-top:4px!important}
+html .tdc-gh::before{content:""!important;flex:none!important;width:12px!important;height:12px!important;border-radius:50%!important;background:var(--gc)!important}
+html .tdc-gh:has(img,svg:not(.tdc-gchev svg),.tdc-gicon)::before{display:none!important}
+html .tdc-gh .tdc-gicon{display:inline-flex!important;align-items:center!important;justify-content:center!important;width:28px!important;height:28px!important;border-radius:8px!important;background:var(--gc-soft,var(--sunk))!important;color:var(--gc)!important;flex:none!important}
+html .tdc-gh > *{font-family:inherit!important;font-stretch:inherit!important;font-size:inherit!important;font-weight:inherit!important;letter-spacing:inherit!important;text-transform:inherit!important;color:inherit!important}
+html .tdc-gh > :first-child{display:inline-flex!important;flex-wrap:wrap!important;align-items:center!important;gap:4px 8px!important;flex:0 1 auto!important;min-width:0!important;max-width:calc(100% - 96px)!important}
+html .tdc-gh::before,html .tdc-gh .tdc-gcount,html .tdc-gh .tdc-gchev{flex:none!important}
+html .tdc-gh:not(:has(.tdc-gcount)) > :first-child{max-width:calc(100% - 40px)!important}
+html .tdc-gh > :last-child:not(:first-child):not(.tdc-gcount):not(.tdc-gchev){margin-left:auto!important;font-family:"JetBrains Mono",ui-monospace,monospace!important;font-stretch:normal!important;font-size:13px!important;font-weight:600!important;letter-spacing:0!important;text-transform:none!important;color:var(--muted)!important}
+html .tdc-gh .tdc-gcount{font-family:"JetBrains Mono",ui-monospace,monospace!important;font-stretch:normal!important;font-size:13px!important;font-weight:600!important;letter-spacing:0!important;padding:1px 8px!important;border-radius:99px!important;background:var(--gc-soft,var(--sunk))!important;color:var(--ink,var(--fg))!important}
+html .tdc-gh .tdc-gchev{display:inline-flex!important;align-items:center!important;justify-content:center!important;width:24px!important;height:24px!important;color:var(--muted)!important;transition:transform .15s!important;text-transform:none!important;letter-spacing:0!important}
+html .tdc-gh .tdc-gchev svg{width:18px!important;height:18px!important}
+html .tdc-gh[aria-expanded="false"] .tdc-gchev{transform:rotate(-90deg)!important}
+html .tdc-gh:focus-visible{outline:2px solid var(--accent)!important;outline-offset:3px!important;border-radius:6px!important}
+html .tdc-gh > :first-child > a{font:inherit!important;letter-spacing:inherit!important;text-transform:inherit!important;color:inherit!important;text-decoration:none!important;display:inline-flex!important;align-items:center!important;gap:8px!important}
+html .tdc-gh > :first-child > a:hover{text-decoration:underline!important}
+html .tdc-gh button,html .tdc-gh label,html .tdc-gh input,html .tdc-gh > :not(:first-child) a{text-transform:none!important;letter-spacing:0!important;font-stretch:normal!important}
+html .tdc-gh[data-nofold]{cursor:default!important}
+html .tdc-gfold{display:none!important}
+html .tdc-gsub{background:var(--sunk)!important;color:var(--ink,var(--fg))!important;font-size:13px!important;font-weight:700!important;letter-spacing:0!important;text-transform:none!important}
+html .tdc-gsub > :first-child{font-family:"Figtree",system-ui,sans-serif!important;font-size:14px!important;font-weight:700!important;letter-spacing:0!important;text-transform:none!important;color:var(--ink,var(--fg))!important}
+@media (max-width:640px){html .tdc-gh{font-size:16px!important;margin-top:18px!important}}
+
+/* ---------- 3. Touch screens: iPhone, iPad, Android phones and tablets (DESIGN.md §9) ----------
+   Decided by "is this a touch screen", not by width, so an iPad in landscape (1180–1366px) still gets big targets. */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+button,a,label,select,summary,[role="button"]{touch-action:manipulation}
+@media (pointer:coarse){
+  /* 44px is Apple's and Google's comfortable tap size */
+  html :is(button,select,.btn,[role="button"]):not(.tdc-compact):not(.tdc-info):not(.tdc-gh):not([hidden]){min-height:44px!important}
+  /* small round buttons (the banner (i), icon-only buttons) keep their look; give them a 44px invisible tap area instead */
+  html :is(.tdc-info,.tdc-compact){position:relative}
+  html :is(.tdc-info,.tdc-compact)::after{content:"";position:absolute;left:50%;top:50%;width:44px;height:44px;transform:translate(-50%,-50%)}
+  html :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]):not([type=hidden]),select,textarea){font-size:max(16px,1em)!important}
+  html input:is([type=checkbox],[type=radio]){min-width:22px;min-height:22px}
+  html .tdc-gh{min-height:44px}
+  html :is(.tdc-dialog,.tdc-form) :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]),select){min-height:44px}
+}
+/* No hover-only information: anything shown on hover must also be reachable by tap. Hover tints only where a mouse exists. */
+@media (hover:none){html .tdc-hover-only{display:none!important}}
+
+/* ---------- 4. Pop-up messages (toasts) ---------- */
+html .tdc-toast{background:var(--ink,var(--fg))!important;color:var(--bg)!important;border-radius:10px!important;padding:10px 14px!important;
+  font:600 14px/1.35 "Figtree",system-ui,sans-serif!important;box-shadow:0 8px 24px rgba(0,0,0,.25)!important;max-width:min(440px,calc(100% - 32px))!important}
+html .tdc-toast :is(button,a){color:var(--accent-soft)!important;font-weight:700!important;background:none!important;border:0!important;text-decoration:none!important}
+
+/* ---------- 5. Dialogs and sheets ----------
+   tdc-scrim = the dimmed page behind; tdc-dialog = the box. Phone: slides up from the bottom (sheet). */
+html .tdc-scrim{background:rgba(17,25,28,.55)!important}
+html .tdc-dialog{background:var(--surface)!important;color:var(--ink,var(--fg));border-radius:16px!important;border:1px solid var(--line);border-top:4px solid var(--pg,var(--accent))!important;box-shadow:0 18px 48px rgba(0,0,0,.28)!important}
+html .tdc-dialog :is(h2,h3,.tdc-dtitle):first-child,html .tdc-dialog .tdc-dtitle{font-family:"Archivo",system-ui,sans-serif;font-stretch:85%;font-weight:700;letter-spacing:.01em}
+@media (max-width:640px){html .tdc-dialog.tdc-sheet,html .tdc-sheet .tdc-dialog{border-radius:16px 16px 0 0!important;padding-bottom:calc(20px + env(safe-area-inset-bottom,0px))!important}}
+
+/* ---------- 6. Form fields inside dialogs, sheets and Setup ---------- */
+html :is(.tdc-dialog,.tdc-form) :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]),select,textarea){
+  background:var(--sunk);color:var(--ink,var(--fg));border:1px solid var(--line);border-radius:8px;font-family:"Figtree",system-ui,sans-serif}
+html :is(.tdc-dialog,.tdc-form) :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]),select){min-height:40px}
+html :is(.tdc-dialog,.tdc-form) :is(input,select,textarea):focus{outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
+html :is(input[type=checkbox],input[type=radio]){accent-color:var(--accent)}
+:focus-visible{outline-color:var(--accent)}
+
+/* ---------- 7. Printing (DESIGN.md §10) ---------- */
+@media print{
+  @page{margin:12mm}
+  html,html body{background:#fff!important;color:#000!important}
+  html .tdc-noprint,html .tdc-toast,html .tdc-scrim,html .tdc-line,html .tdc-gh .tdc-gchev{display:none!important}
+  html .tdc-gfold{display:revert!important}
+  html *{box-shadow:none!important;text-shadow:none!important}
+  html .tdc-gh{break-after:avoid;page-break-after:avoid;color:#000!important}
+  html :has(> .tdc-gh) > *{break-inside:avoid;page-break-inside:avoid}
+  html a{text-decoration:none!important;color:inherit!important}
+}
+
+/* ---------- 8. Provider colours (DESIGN.md §2 "Provider colours", §8; #54, #105) ----------
+   Names: blue, teal, purple, magenta, brown, slate. Always show the provider's name or initials too.
+   <span class="tdc-prov-swatch" style="background:var(--tdc-prov-blue)"></span>
+   <span class="tdc-prov-chip" style="background:var(--tdc-prov-blue-tint)"><span class="tdc-prov-swatch" style="background:var(--tdc-prov-blue)"></span>DR</span>
+   Chip text is always ink, never the provider colour (#218: blue, purple, magenta and brown fail 4.5:1 as text in dark mode).
+   <fieldset class="tdc-prov-pick"> label > input[type=radio] + swatch … </fieldset> */
+:root{--tdc-prov-blue:#2B5FAE;--tdc-prov-blue-tint:#E6ECF5;--tdc-prov-teal:#0F7470;--tdc-prov-teal-tint:#E2EEEE;--tdc-prov-purple:#6A3FC4;--tdc-prov-purple-tint:#EDE8F8;
+  --tdc-prov-magenta:#A02A72;--tdc-prov-magenta-tint:#F4E5EE;--tdc-prov-brown:#8A5A1E;--tdc-prov-brown-tint:#F1EBE4;--tdc-prov-slate:#4A5A6A;--tdc-prov-slate-tint:#E9EBED}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]):not([data-theme="arcade"]):not([data-theme="quest"]){
+  --tdc-prov-blue:#6F9BE0;--tdc-prov-blue-tint:#293C4E;--tdc-prov-teal:#3FB8B0;--tdc-prov-teal-tint:#204245;--tdc-prov-purple:#A88BE6;--tdc-prov-purple-tint:#353950;
+  --tdc-prov-magenta:#E07BB8;--tdc-prov-magenta-tint:#403546;--tdc-prov-brown:#D09A55;--tdc-prov-brown-tint:#3D3C33;--tdc-prov-slate:#A3B2C2;--tdc-prov-slate-tint:#344048}}
+:root[data-theme="dark"]{--tdc-prov-blue:#6F9BE0;--tdc-prov-blue-tint:#293C4E;--tdc-prov-teal:#3FB8B0;--tdc-prov-teal-tint:#204245;--tdc-prov-purple:#A88BE6;--tdc-prov-purple-tint:#353950;
+  --tdc-prov-magenta:#E07BB8;--tdc-prov-magenta-tint:#403546;--tdc-prov-brown:#D09A55;--tdc-prov-brown-tint:#3D3C33;--tdc-prov-slate:#A3B2C2;--tdc-prov-slate-tint:#344048}
+.tdc-prov-swatch{display:inline-block;width:12px;height:12px;border-radius:50%;vertical-align:middle;flex:none}
+.tdc-prov-chip{color:var(--tdc-ink,var(--ink,var(--fg)));display:inline-flex;align-items:center;gap:6px;padding:2px 10px;border-radius:999px;font-weight:700;font-size:13px;margin-right:8px}
+.tdc-prov-pick{border:0!important;padding:6px 0 0!important;margin:0;display:flex;flex-wrap:wrap;gap:0 4px}
+.tdc-prov-pick label{display:inline-flex;align-items:center;gap:6px;cursor:pointer}
+@media (pointer:coarse){.tdc-prov-pick label{min-height:44px;min-width:44px;justify-content:center}}
+
+/* ---------- 9. Steps: setup wizard and other step-by-step flows (DESIGN.md §5 "Steps"; #105) ----------
+   <ol class="tdc-steps">
+     <li class="tdc-step" data-state="done"><a href="…"><span class="tdc-step-n">1</span><span class="tdc-step-name">Practice</span></a></li>
+     <li class="tdc-step" data-state="skipped"><a href="…"><span class="tdc-step-n">2</span><span class="tdc-step-name">Open Dental</span><small>skipped</small></a></li>
+     <li class="tdc-step" aria-current="step"><span class="tdc-step-n">3</span><span class="tdc-step-name">Modules</span></li>
+     <li class="tdc-step" data-state="todo"><span class="tdc-step-n">4</span><span class="tdc-step-name">Staff</span></li>
+   </ol>
+   <div class="tdc-steps-now">Step 3 of 5 · Modules <div class="tdc-meter">…</div></div>  (phones only) */
+.tdc-steps{--st-ok:var(--tdc-ok,var(--ok,#2C7638));--st-warn:var(--tdc-warn,var(--warn,#8A4B00));--st-new:var(--tdc-new,var(--new,#56696E));--st-acc:var(--tdc-accent,var(--pg,var(--accent)));
+  list-style:none;margin:0 0 18px;padding:0;display:flex;align-items:flex-start;counter-reset:none}
+.tdc-step{flex:1 1 0;position:relative;display:flex;justify-content:center;min-width:0}
+.tdc-step > :is(a,button){display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center;color:inherit;text-decoration:none;background:none;border:0;padding:0;font:inherit;cursor:pointer}
+.tdc-step:not(:has(> a,> button)){flex-direction:column;align-items:center;gap:4px;text-align:center}
+.tdc-step + .tdc-step::before{content:"";position:absolute;top:13px;right:calc(50% + 20px);left:calc(-50% + 20px);height:2px;background:var(--tdc-line,var(--line))}
+.tdc-step[data-state="done"] + .tdc-step::before{background:var(--st-ok)}
+.tdc-step-n{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;border:2px solid var(--st-new);color:var(--st-new);
+  font:700 13px/1 "JetBrains Mono",ui-monospace,monospace;background:var(--tdc-surface,var(--surface));box-sizing:border-box}
+.tdc-step-name{font:600 13px/1.25 "Figtree",system-ui,sans-serif;color:var(--tdc-muted,var(--muted))}
+.tdc-step small{font:600 11px/1.2 "Figtree",system-ui,sans-serif;color:var(--st-warn)}
+.tdc-step[aria-current="step"] .tdc-step-n{background:var(--st-acc);border-color:var(--st-acc);color:#fff}
+.tdc-step[aria-current="step"] .tdc-step-name{color:var(--tdc-ink,var(--ink,var(--fg)));font-weight:700}
+.tdc-step[data-state="done"] .tdc-step-n{background:var(--st-ok);border-color:var(--st-ok);color:#fff;font-size:0}
+.tdc-step[data-state="done"] .tdc-step-n::after{content:"✓";font-size:15px}
+.tdc-step[data-state="done"] .tdc-step-name{color:var(--tdc-ink,var(--ink,var(--fg)))}
+.tdc-step[data-state="skipped"] .tdc-step-n{border-color:var(--st-warn);color:var(--st-warn)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .tdc-step:is([aria-current="step"],[data-state="done"]) .tdc-step-n{color:#11191C}}
+:root[data-theme="dark"] .tdc-step:is([aria-current="step"],[data-state="done"]) .tdc-step-n{color:#11191C}
+.tdc-step a:focus-visible{outline:2px solid var(--st-acc);outline-offset:3px;border-radius:8px}
+@media (pointer:coarse){.tdc-step > :is(a,button){min-height:44px;min-width:44px}}
+.tdc-steps-now{display:none;font:600 14px/1.3 "Figtree",system-ui,sans-serif;margin:0 0 14px}
+.tdc-steps-now .tdc-meter{display:block;width:100%;margin-top:6px}
+@media (max-width:640px){.tdc-steps{display:none}.tdc-steps-now{display:block}}
+
+/* ---------- 10. Demo data badge (CONTRACT §6, DESIGN.md §5 "Demo data badge"; #146) ----------
+   Drawn by the Dashboard's shell.js in the shared header, right after the page title, whenever the gateway
+   says "opendental": "demo". Modules never draw their own.
+   <div class="tdc-title-row"><h1 …>Title</h1>
+     <button type="button" class="tdc-demo-badge tdc-compact" aria-label="Demo data: invented patients. Tap for details"><svg …beaker…/>Demo data</button></div>
+   Tapping it shows the explanation (a tdc-toast): "Demo Open Dental: invented patients. Nothing here reaches a real chart." */
+.tdc-title-row{display:flex;align-items:center;gap:10px;min-width:0}
+.tdc-title-row > :first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html .tdc-demo-badge{flex:none;display:inline-flex;align-items:center;gap:5px;min-height:26px;padding:2px 10px 2px 8px;border-radius:999px;
+  border:1.5px solid var(--tdc-warn,var(--warn,#8A4B00));background:var(--tdc-warn-soft,var(--warn-soft,#FBEBD3));color:var(--tdc-warn,var(--warn,#8A4B00));
+  font:700 13px/1 "Figtree",system-ui,sans-serif;letter-spacing:.01em;text-transform:none;white-space:nowrap;cursor:pointer}
+html .tdc-demo-badge svg{width:14px;height:14px;flex:none}
+html .tdc-demo-badge:focus-visible{outline:2px solid var(--tdc-warn,var(--warn,#8A4B00));outline-offset:2px}
+@media print{html .tdc-demo-badge{display:inline-flex!important;background:#fff!important;color:#000!important;border-color:#000!important}}
+
+/* ---------- 11. Benefits left (DESIGN.md §5 "Benefits left"; the Daysheet's design, made universal) ----------
+   Every module shows insurance benefits remaining the same way: amount left in the status colour, "of $max left",
+   and a 6px bar showing what's left of the annual maximum. ok (green) = at or above the low line ($500 by default),
+   warn (amber) = below it.
+   <div class="tdc-benefits" data-status="ok">
+     <div class="tdc-benefits-text"><span class="tdc-benefits-left">$932</span> of $2,000 left <span class="tdc-benefits-carrier">· Delta Dental</span></div>
+     <div class="tdc-benefits-bar" style="--tdc-pct:46.6%"></div>
+   </div>
+   Compact (rows, table cells, call lists): add class tdc-benefits-compact and leave out the carrier.
+   No maximum on file: <span class="tdc-chip" data-status="alert">No ins max on file</span>. No insurance: muted "No insurance". */
+.tdc-benefits{--st:var(--tdc-ok,var(--ok,#2C7638));min-width:0}
+.tdc-benefits[data-status="warn"]{--st:var(--tdc-warn,var(--warn,#8A4B00))}
+.tdc-benefits-text{font-size:13px;line-height:1.35;color:var(--tdc-ink,var(--ink,var(--fg)))}
+.tdc-benefits-left{font-family:"JetBrains Mono",ui-monospace,monospace;font-weight:700;color:var(--st)}
+.tdc-benefits-carrier{color:var(--tdc-muted,var(--muted))}
+.tdc-benefits-bar{position:relative;height:6px;width:100%;max-width:100%;margin-top:6px;border-radius:99px;background:var(--tdc-sunk,var(--sunk));overflow:hidden}
+.tdc-benefits-bar::before{content:"";position:absolute;inset:0 auto 0 0;width:clamp(0%,var(--tdc-pct,100%),100%);border-radius:99px;background:var(--st)}
+.tdc-benefits-compact .tdc-benefits-carrier{display:none}
+.tdc-benefits-compact .tdc-benefits-bar{width:150px}
+td .tdc-benefits-compact,td.tdc-benefits-cell .tdc-benefits{display:inline-block;text-align:right}
+td .tdc-benefits-compact .tdc-benefits-bar{width:100%;min-width:90px}
+@media print{html .tdc-benefits-bar{border:1px solid #000;background:#fff!important}html .tdc-benefits-bar::before{background:#000!important}}
+
+/* ---------- 12. Settings kit: status badge, settings tile, "Things need you" banner, "Which one" choice card,
+   detail rows (DESIGN.md §5 "Settings and other pages with many tabs"; Dashboard #52, design #251) ---------- */
+/* Status badge: a dot and a word. <span class="tdc-sbadge" data-status="ok">All running</span> */
+.tdc-sbadge{--sb:var(--tdc-new,var(--new,#56696E));--sbs:var(--tdc-new-soft,var(--new-soft,#E9EEEF));display:inline-flex;align-items:center;gap:6px;
+  padding:3px 10px;border-radius:999px;background:var(--sbs);color:var(--sb);font:600 12px/1.35 "Figtree",system-ui,sans-serif;white-space:nowrap;max-width:100%}
+.tdc-sbadge::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:var(--sb)}
+.tdc-sbadge[data-status="ok"]{--sb:var(--tdc-ok,var(--ok,#2C7638));--sbs:var(--tdc-ok-soft,var(--ok-soft,#E1EFE3))}
+.tdc-sbadge[data-status="warn"]{--sb:var(--tdc-warn,var(--warn,#8A4B00));--sbs:var(--tdc-warn-soft,var(--warn-soft,#FBEAD2))}
+.tdc-sbadge[data-status="alert"]{--sb:var(--tdc-alert,var(--alert,#B3261E));--sbs:var(--tdc-alert-soft,var(--alert-soft,#F9DEDB))}
+.tdc-sbadge[data-status="info"]{--sb:var(--tdc-info,var(--info,#2F557F));--sbs:var(--tdc-info-soft,var(--info-soft,#E0E8F2))}
+/* Settings tile: a link. <a class="tdc-settile" href="…"><span class="tdc-settile-head"><svg…/>Office</span>
+   <span class="tdc-settile-desc">Name, logo, clinic days…</span><span class="tdc-sbadge" data-status="ok">Mon–Thu · Pacific</span></a> */
+.tdc-settiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}
+.tdc-settile{display:flex;flex-direction:column;align-items:flex-start;gap:10px;min-height:118px;box-sizing:border-box;padding:16px 18px;border-radius:12px;
+  background:var(--tdc-surface,var(--surface));border:1px solid var(--tdc-line,var(--line));color:var(--tdc-ink,var(--ink,var(--fg)));text-decoration:none}
+.tdc-settile:hover{border-color:var(--tdc-accent,var(--accent))}
+.tdc-settile:focus-visible{outline:2px solid var(--tdc-accent,var(--accent));outline-offset:2px}
+.tdc-settile-head{display:flex;align-items:center;gap:10px;font-weight:700;font-size:16px}
+.tdc-settile-head svg{width:22px;height:22px;flex:none;color:var(--tdc-muted,var(--muted))}
+.tdc-settile-desc{color:var(--tdc-muted,var(--muted));font-size:14px;flex-grow:1}
+/* "Things need you" banner: takes the colour of its most urgent item (alert over warn). Hidden when nothing needs anyone.
+   <div class="tdc-needs" data-status="alert" role="status"><svg…/><div><strong>2 things need you</strong>
+   <div class="tdc-needs-list">Claude's last test failed · No settings backup yet</div></div><a href="…">Fix the first one</a></div> */
+.tdc-needs{--nb:var(--tdc-warn,var(--warn,#8A4B00));--nbs:var(--tdc-warn-soft,var(--warn-soft,#FBEAD2));display:flex;align-items:center;gap:14px;flex-wrap:wrap;
+  padding:14px 18px;border-radius:12px;background:var(--nbs);border:1px solid var(--nb);color:var(--tdc-ink,var(--ink,var(--fg)))}
+.tdc-needs[data-status="alert"]{--nb:var(--tdc-alert,var(--alert,#B3261E));--nbs:var(--tdc-alert-soft,var(--alert-soft,#F9DEDB))}
+.tdc-needs > svg{width:22px;height:22px;flex:none;color:var(--nb)}
+.tdc-needs > div{flex:1 1 220px;min-width:0}
+.tdc-needs-list{font-size:14px}
+.tdc-needs a{font-weight:600;color:inherit;text-decoration:underline;text-underline-offset:2px}
+/* "Which one" choice cards: real radio buttons inside labels; the chosen one has a 2px accent border.
+   <div class="tdc-choices"><label class="tdc-choice"><input type="radio" name="db" checked>
+   <span class="tdc-choice-text"><b>Your Open Dental</b><span>Real patients…</span><span class="tdc-sbadge" data-status="ok">In use</span></span></label>…</div> */
+.tdc-choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:14px}
+.tdc-choice{position:relative;display:flex;gap:14px;align-items:flex-start;padding:16px 18px;border-radius:12px;cursor:pointer;
+  border:1px solid var(--tdc-line,var(--line));background:var(--tdc-surface,var(--surface))}
+.tdc-choice input[type=radio]{flex:none;width:20px;height:20px;margin:2px 0 0;accent-color:var(--tdc-accent,var(--accent))}
+.tdc-choice:has(input:checked){border:2px solid var(--tdc-accent,var(--accent));padding:15px 17px;background:var(--tdc-sunk,var(--sunk))}
+.tdc-choice:has(input:focus-visible){outline:2px solid var(--tdc-accent,var(--accent));outline-offset:3px}
+.tdc-choice:has(input:disabled){opacity:1;cursor:not-allowed}
+.tdc-choice-text{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-width:0}
+.tdc-choice-text > b{font-size:17px}
+/* Either/or choices: a small "Option 1" / "Option 2" label first (#287). <span class="tdc-choice-step">Option 1</span> */
+.tdc-choice-step{font:700 12px/1.2 "Figtree",system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:var(--tdc-muted,var(--muted))}
+/* Inside a .tdc-form, whose labels are a grid: keep the radio beside its text (#287) */
+.tdc-form .tdc-choice{display:flex;align-items:flex-start}
+.tdc-choice-text > span:not(.tdc-sbadge){color:var(--tdc-muted,var(--muted));font-size:14px}
+/* Detail rows inside a card (label · value): stack on phones. <dl class="tdc-details"><div><dt>Address</dt><dd>…</dd></div>…</dl> */
+.tdc-details{margin:0}
+.tdc-details > div{display:grid;grid-template-columns:200px minmax(0,1fr);gap:12px;padding:10px 0;border-top:1px solid var(--tdc-line,var(--line))}
+.tdc-details dt{color:var(--tdc-muted,var(--muted));font-size:13px;text-transform:uppercase;letter-spacing:.05em}
+.tdc-details dd{margin:0;min-width:0;overflow-wrap:anywhere}
+@media (max-width:640px){.tdc-details > div{grid-template-columns:1fr;gap:2px}}
