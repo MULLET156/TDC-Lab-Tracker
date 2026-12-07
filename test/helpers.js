@@ -23,7 +23,7 @@ function fakeRows(name) {
   if (name === 'lab_turnaround') return [{ Lab: 'Smile Lab', Cases: 12, AvgDays: 7.5, MaxDays: 14, ReturnedLate: 2 }];
   if (name === 'lab_cases_for_sync') {
     // The report's own columns (opendental-claude core/reports.js).
-    return baseRows().map((r) => ({ LabCaseNum: r.LabCaseNum, PatNum: r.PatNum, FirstInitial: r.FName[0], LastName: r.LName, LaboratoryNum: r.Lab === 'In-house' ? 2 : 1, Lab: r.Lab, Provider: 'DOC1', DateTimeCreated: r.DateTimeCreated, DateTimeSent: r.DateTimeSent, DateTimeDue: r.DateTimeDue, DateTimeRecd: r.DateTimeRecd, DateTimeChecked: r.DateTimeChecked || Z, AptNum: r.AptNum, SeatAppt: r.SeatAppt, SeatStatus: r.AptStatus }));
+    return baseRows().map((r) => ({ LabCaseNum: r.LabCaseNum, PatNum: r.PatNum, FirstInitial: r.FName[0], LastName: r.LName, LaboratoryNum: r.Lab === 'In-house' ? 2 : 1, Lab: r.Lab, Provider: 'DOC1', DateTimeCreated: r.DateTimeCreated, DateTimeSent: r.DateTimeSent, DateTimeDue: r.DateTimeDue, DateTimeRecd: r.DateTimeRecd, DateTimeChecked: r.DateTimeChecked || Z, AptNum: r.AptNum, SeatAppt: r.SeatAppt, SeatStatus: r.AptStatus, Cancelled: r.Cancelled || 0 }));
   }
   return null;
 }
@@ -39,6 +39,8 @@ function baseRows() {
     { LabCaseNum: 704, PatNum: 9004, LName: 'Dummer', FName: 'Di', Lab: 'Smile Lab', ProvNum: 2, DateTimeCreated: '2026-11-16 08:00:00', DateTimeSent: Z, DateTimeDue: Z, DateTimeRecd: Z, AptNum: 0, SeatAppt: null, AptStatus: null, Status: 'not_sent', Overdue: 0, SeatRisk: 0 },
     // checked, seat appointment still to come: Ready to deliver
     { LabCaseNum: 705, PatNum: 9005, LName: 'Placeholder', FName: 'Pia', Lab: 'Smile Lab', ProvNum: 1, DateTimeCreated: '2026-11-01 09:00:00', DateTimeSent: '2026-11-02 10:00:00', DateTimeDue: '2026-11-10 00:00:00', DateTimeRecd: '2026-11-10 12:00:00', DateTimeChecked: '2026-11-11 08:00:00', AptNum: 505, SeatAppt: '2026-11-20 09:00:00', AptStatus: 1 },
+    // cancelled in Open Dental: not on the board
+    { LabCaseNum: 708, PatNum: 9008, LName: 'Voided', FName: 'Val', Lab: 'Smile Lab', ProvNum: 1, DateTimeCreated: '2026-11-03 09:00:00', DateTimeSent: Z, DateTimeDue: Z, DateTimeRecd: Z, AptNum: 0, SeatAppt: null, AptStatus: null, Cancelled: 1 },
     // checked and seated: delivered, not on the board
     { LabCaseNum: 706, PatNum: 9006, LName: 'Gone', FName: 'Gus', Lab: 'Smile Lab', ProvNum: 1, DateTimeCreated: '2026-10-01 09:00:00', DateTimeSent: '2026-10-02 10:00:00', DateTimeDue: '2026-10-10 00:00:00', DateTimeRecd: '2026-10-10 12:00:00', DateTimeChecked: '2026-10-11 08:00:00', AptNum: 506, SeatAppt: '2026-10-15 09:00:00', AptStatus: 2 },
   ];

@@ -1,4 +1,4 @@
-# opendental-core 0.38.3
+# opendental-core 0.38.4
 
 Copied from [MULLET156/opendental-claude](https://github.com/MULLET156/opendental-claude) `core/` by `scripts/sync-core.js`.
 

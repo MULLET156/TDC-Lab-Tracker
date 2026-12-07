@@ -5,7 +5,7 @@ name: Module release
 # lab-tracker-<version>.tar.gz and SHA256SUMS, and the image as :<version> and :latest.
 # The office copy installs new releases by itself at night (scripts/runner.js).
 # For copies installed before the rename (2026-12-06) the release also carries the same file
-# as tdc-lab-tracker-<version>.tar.gz, and the old image name gets the same tags.
+# as tdc-lab-tracker-<version>.tar.gz. The install file uses the new image (Installer #48).
 on:
   push:
     branches: [main]
@@ -60,8 +60,7 @@ jobs:
           TAGS="sha-${GITHUB_SHA:0:7}"
           if [ "${GITHUB_REF_NAME}" = "main" ]; then TAGS="$TAGS main"; fi
           if [ "$NEW" = "true" ]; then TAGS="$TAGS ${TAG#v} latest"; fi
-          # lab-tracker is the name; tdc-lab-tracker keeps getting the same image until the install file moves over.
-          for IMAGE in ghcr.io/mullet156/lab-tracker ghcr.io/mullet156/tdc-lab-tracker; do
+          for IMAGE in ghcr.io/mullet156/lab-tracker; do
             docker build $(for t in $TAGS; do printf -- '-t %s:%s ' "$IMAGE" "$t"; done) .
             for t in $TAGS; do docker push "$IMAGE:$t"; done
           done
