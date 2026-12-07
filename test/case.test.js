@@ -180,8 +180,24 @@ test('no note offered without a scheduled seat appointment', async () => {
   assert.strictEqual(r.status, 409);
 });
 
+test('already delivered: any open case can leave the board (no Open Dental change)', async () => {
+  let page = await call(mod.port, 'GET', '/case/701');
+  assert.match(page.text, /Already delivered/);
+  const r = await call(mod.port, 'POST', '/case/701/delivered', { form: { on: '1' } });
+  assert.strictEqual(r.headers.location, '/case/701?saved=delivered');
+  assert.doesNotMatch((await call(mod.port, 'GET', '/')).text, /B\. Sampleton/);
+  assert.strictEqual(gw.calls.filter((c) => c.method === 'PUT' || c.method === 'POST').length, 0);
+  page = await call(mod.port, 'GET', '/case/701');
+  assert.match(page.text, /Put it back on the board/);
+});
+
+test('seated cases (seat appointment Complete) are off the board even if never marked received or checked', async () => {
+  gw.reportRows = null;
+  const r = await call(mod.port, 'GET', '/');
+  assert.doesNotMatch(r.text, /G\. Gone/);
+});
+
 test('mark delivered: off the board and the tiles, and back again', async () => {
-  assert.strictEqual((await call(mod.port, 'POST', '/case/701/delivered', { form: { on: '1' } })).status, 409); // not checked
   let page = await call(mod.port, 'GET', '/case/705');
   assert.match(page.text, /Mark delivered/);
   let r = await call(mod.port, 'POST', '/case/705/delivered', { form: { on: '1' } });
