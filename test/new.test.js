@@ -76,7 +76,9 @@ test('Open Dental refuses: staff are told and nothing is saved here', async () =
   assert.strictEqual(Object.keys(mod.store.allCases()).length, 0);
 });
 
-test('mark sent today', async () => {
-  await call(mod.port, 'POST', '/new', { form: { ...good, sent: 'on', confirm: 'yes' } });
+test('mark sent today: outside labs only (a case made here is never "sent")', async () => {
+  await call(mod.port, 'POST', '/new', { form: { ...good, lab: '1', sent: 'on', confirm: 'yes' } });
   assert.match(posts()[0].body.DateTimeSent, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
+  await call(mod.port, 'POST', '/new', { form: { ...good, lab: '2', sent: 'on', confirm: 'yes' } });
+  assert.ok(!posts()[1].body.DateTimeSent);
 });
