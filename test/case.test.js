@@ -229,3 +229,10 @@ test('cancel: when Open Dental does not keep it, nothing is marked here', async 
   assert.match(r.text, /Not cancelled in Open Dental/);
   assert.strictEqual((mod.store.getCase(702) || {}).cancelled, undefined);
 });
+
+test('cases cancelled in Open Dental (Cancelled column) are off the board and the tiles', async () => {
+  const r = await call(mod.port, 'GET', '/');
+  assert.doesNotMatch(r.text, /V\. Voided/);
+  const t = JSON.parse((await call(mod.port, 'GET', '/tiles/late')).text);
+  assert.ok(!JSON.stringify(t).includes('Voided'));
+});

@@ -42,8 +42,7 @@
       list.hidden = !shown;
       var head = list.previousElementSibling;
       if (head && head.classList.contains('tdc-gh')) {
-        // .tdc-gh is display:flex !important in the shared look, so [hidden] alone isn't enough.
-        if (shown) head.style.removeProperty('display'); else head.style.setProperty('display', 'none', 'important');
+        head.hidden = !shown; // .tdc-gh[hidden] hides it (TDC-Office-Plan #372)
         var count = head.querySelector('.tdc-gcount');
         if (count) count.textContent = String(shown);
       }
