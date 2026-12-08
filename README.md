@@ -10,11 +10,11 @@ Lab cases for the office, inside the Dental Dashboard with one login: every lab 
 - Node.js 20+ built-ins only. Open Dental only through the gateway, with this module's own key (`lab` preset), using the shared `vendor/opendental-core`.
 - Follows [CONTRACT.md](https://github.com/MULLET156/TDC-Office-Plan/blob/main/CONTRACT.md) and [DESIGN.md](https://github.com/MULLET156/TDC-Office-Plan/blob/main/DESIGN.md).
 
-## What it does (0.22.0)
+## What it does (0.22.1)
 
 - **Cases made here (in-house)** work like the Hostinger app's: no "sent", their case type's steps are the progress, the date is "Ready by", and they're ready when every step is done (then **Mark it ready in Open Dental** records sent, received and checked at once, with the seat appointment's note). Which Open Dental labs are made here is set in **Settings → Labs made here** (at first: any lab named In-House, CEREC or starting with TDC). Cases made here that were received in Open Dental and made before a cut-off date (1 Oct 2026, changeable in Settings → Clean up) count as delivered.
 - **Status tiles** as in the Hostinger app: Active (being made here) · Sent out · Overdue (with the 911 count) · Ready to deliver · On hold. Tapping one filters the list; on phones they are the bottom tab bar.
-- **Cases:** every lab case in Open Dental that isn't delivered, grouped as Late, Received not checked, Ready to deliver, At the lab, Not sent yet. A case leaves the board when its seat appointment is set Complete in Open Dental (seated), even if nobody marked it received or checked; a checked case stays under Ready to deliver until then (up to 30 days). 911 marks a case whose seat appointment is within a week and that isn't back. **Search as you type** (patient, case type, teeth, notes, lab case #), a lab filter, and **Group by** Status · Case type · Lab (remembered on the device).
+- **Cases:** every lab case in Open Dental that isn't delivered, grouped as Late, Ready to deliver, Received not checked, Being made here, Not started here, At the lab, Not sent yet. A case leaves the board when its seat appointment is set Complete in Open Dental (seated), even if nobody marked it received or checked; a checked case stays under Ready to deliver until then (up to 30 days). 911 marks a case whose seat appointment is within a week and that isn't back. **Search as you type** (patient, case type, teeth, notes, lab case #), a lab filter, and **Group by** Status · Case type · Lab (remembered on the device).
 - **Case page:** the case from Open Dental (lab and phone, doctor, dates, seat appointment, instructions) and its steps: **Sent → Received → Checked (ready to deliver)**. The next step is one button; it asks to confirm, saves in Open Dental with the office time, and reads the case back to make sure it took. When a case is marked **Checked** and its seat appointment is still to come, the confirm also offers to add "Lab case ready to deliver" to that appointment's note (once; the gateway checks the case and the appointment).
 - **Dashboard tiles:** Due back this week, Late, Received not checked.
 - **New case:** find the patient, choose who makes it (in-house first) and the doctor, the due date, the seat appointment (one of the patient's scheduled ones) and the lab instructions, plus the case type, teeth and Rush. After a confirm step the case is made **in Open Dental** (so it shows there and on the Daysheet) and read back; the tracker's fields are saved here.
@@ -42,6 +42,10 @@ Before every merge: `npm test` here, and from the Dashboard folder `node scripts
 ## In the office (TrueNAS)
 
 It comes with the one-file install (`tdc-office.yaml`, see TDC-Office-Installer's INSTALL.md) as the part `lab`, added switched off: turn it on in **Dashboard → Settings → Modules**. Keys come from **Dashboard → Settings → Modules**; nobody edits a file. `truenas/compose.yaml` runs it on its own. It updates itself at night from this repo's releases.
+
+## Open Dental check
+
+The module asks the gateway whether it reaches the demo or a real Open Dental (CONTRACT §1): every 5 seconds for the first 2 minutes after it starts or after a failed check, then every 5 minutes. When the whole suite restarts at once, patient pages work within seconds of the gateway coming up, and a failure is logged only once it has lasted 2 minutes.
 
 ## What it stores
 
