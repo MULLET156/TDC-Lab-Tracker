@@ -59,11 +59,14 @@ test('checklist: tick and untick, with who and when; a stale page is refused', a
   assert.match(page.text, /Unchecked &quot;Scan \/ prep scan&quot;/);
 });
 
-test('outside labs get the outside checklist without the steps Open Dental keeps', async () => {
+test('outside labs: one checklist as in the Hostinger app, with the three Open Dental steps in it', async () => {
   const page = await call(mod.port, 'GET', '/case/702');
-  assert.match(page.text, /Lab steps/);
-  assert.match(page.text, /Rx &amp; scans sent to lab/);
-  assert.doesNotMatch(page.text, /Shipped \/ uploaded/);
+  const names = [...page.text.split('lab-checklist')[1].split('</ul>')[0].matchAll(/> <span>([^<]+)<\/span><\/label>|<input type="checkbox"> ([^<]+)<\/label>/g)].map((m) => m[1] || m[2]);
+  assert.deepStrictEqual(names, ['Rx &amp; scans sent to lab', 'Shipped / uploaded', 'Lab confirmed received', 'Back in office', 'Checked &amp; ready to deliver']);
+  // imported Hostinger steps with the same names as Open Dental's aren't shown twice
+  mod.store.updateCase(702, (e) => ({ ...e, steps: [{ l: 'Rx & scans sent to lab', done: true, by: 'JT', at: 1 }, { l: 'Shipped / uploaded', done: true, by: 'JT', at: 2 }, { l: 'Lab confirmed received', done: false }] }));
+  const again = await call(mod.port, 'GET', '/case/702');
+  assert.strictEqual((again.text.match(/<span>Shipped \/ uploaded/g) || []).length, 1);
 });
 
 test('lab messages', async () => {
@@ -77,10 +80,11 @@ test('the board shows the case type, rush, teeth and checklist progress', async 
   await call(mod.port, 'POST', '/case/703/details', { form: { type: 'crown', teeth: '3', rush: 'on' } });
   const r = await call(mod.port, 'GET', '/');
   assert.match(r.text, /<span class="tdc-chip">Crown \(CEREC\)<\/span><span class="tdc-chip">#3<\/span><span class="tdc-chip">In-house<\/span><span class="tdc-chip" data-status="warn">Rush<\/span>/);
+  // rush cases come first in their group, as in the Hostinger app
   assert.match(r.text, /<span class="tdc-meter" style="--value:0%"><\/span><\/div><div>0\/6 steps<\/div>/);
   assert.match(r.text, /Next: <strong>Scan \/ prep scan<\/strong>/);
   // an outside lab's case gets the outside steps
-  assert.match(r.text.split('D. Dummer')[1].split('</a>')[0], /0\/2 steps/);
+  assert.match(r.text.split('D. Dummer')[1].split('</a>')[0], /\/5 steps/);
   await call(mod.port, 'POST', '/case/703/check', { form: { i: '0', l: 'Scan / prep scan', done: '1' } });
   const r2 = await call(mod.port, 'GET', '/');
   assert.match(r2.text, /Next: <strong>Design<\/strong> · Last: Scan \/ prep scan \(JT\)/);

@@ -84,3 +84,32 @@
   var btn = document.querySelector('.lab-print');
   if (btn) btn.addEventListener('click', function () { window.print(); });
 })();
+
+// Case page, as in the Hostinger app: a step saves as soon as it's ticked, and Case details
+// save when you leave a field. Without this script the Save buttons do the same.
+(function () {
+  var ticks = document.querySelectorAll('form.lab-tick');
+  var details = document.querySelector('form.lab-details');
+  if (!ticks.length && !details) return;
+  document.documentElement.classList.add('lab-js');
+  ticks.forEach(function (form) {
+    var box = form.querySelector('input[type="checkbox"]');
+    if (box) box.addEventListener('change', function () { form.querySelectorAll('input[type="checkbox"]').forEach(function (b) { b.disabled = true; }); form.submit(); });
+  });
+  if (!details) return;
+  var status = details.querySelector('.lab-details-status');
+  var busy = false; var again = false;
+  function say(t) { if (status) status.textContent = t; }
+  function save() {
+    if (busy) { again = true; return; }
+    busy = true; say('Saving…');
+    fetch(details.action, { method: 'POST', credentials: 'same-origin', body: new URLSearchParams(new FormData(details)) })
+      .then(function (r) { say(r.ok ? 'Saved.' : 'Not saved. Check the fields, then press Save details.'); if (!r.ok) document.documentElement.classList.remove('lab-js'); })
+      .catch(function () { say('Not saved: no connection. Press Save details to try again.'); document.documentElement.classList.remove('lab-js'); })
+      .then(function () { busy = false; if (again) { again = false; save(); } });
+  }
+  details.addEventListener('change', function (ev) {
+    if (ev.target && ev.target.name === 'type') { details.submit(); return; } // new steps: show the page again
+    save();
+  });
+})();

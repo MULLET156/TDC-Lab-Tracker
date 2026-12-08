@@ -42,3 +42,24 @@
 .lab-label-flag { font-weight: 800; margin-right: .5em; }
 .lab-qr { flex: none; }
 .lab-qr svg { display: block; width: 100%; height: 100%; }
+/* Case page in the Hostinger app's order: delivery bar and actions, then one checklist. */
+.lab-headchips { flex: 1 1 100%; margin: 4px 0; }
+.lab-seatbar { margin: 0 0 10px; }
+.lab-actions { margin-top: 10px; }
+.lab-actions form, .lab-tools form { display: inline; margin: 0; }
+.lab-tools { margin: 0 0 16px; }
+.lab-checklist li.lab-nextup { background: var(--tdc-accent-soft); border-radius: 8px; padding-left: 8px; font-weight: 600; }
+.lab-checklist li > .lab-check { padding: 4px 0; }
+.lab-checklist li.lab-od:not(.lab-nextup) > .lab-check, .lab-checklist li.lab-od > form > .tdc-help { opacity: 1; }
+.lab-checklist li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.lab-checklist li > form { flex: 1 1 auto; }
+.lab-addstep { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin-top: 10px; }
+.lab-addstep .tdc-field { flex: 1 1 240px; margin: 0; }
+.lab-js .lab-tick-save, .lab-js .lab-details-save { display: none; }
+.lab-tick { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 2px 0; }
+.lab-checklist .tdc-check { margin-right: 0; }
+.lab-checklist li.lab-done .tdc-check span { text-decoration: line-through; }
+.lab-bigprog { display: flex; align-items: center; gap: 12px; margin: 0 0 8px; }
+.lab-bigprog .tdc-meter { flex: 1 1 auto; }
+.lab-historybox > summary { cursor: pointer; list-style-position: inside; }
+.lab-historybox > summary h3 { display: inline; }

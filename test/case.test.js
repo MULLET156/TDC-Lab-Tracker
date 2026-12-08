@@ -15,12 +15,17 @@ test('case page shows the case from Open Dental, the doctor by name, and the nex
   const r = await call(mod.port, 'GET', '/case/701');
   assert.strictEqual(r.status, 200);
   assert.match(r.text, /Bea Sampleton/);
-  assert.match(r.text, /Smile Lab · Dr\. Example/);
+  assert.match(r.text, /<h3>Smile Lab<\/h3>/);
+  assert.match(r.text, /Lab case 701 · made .* · Dr\. Example/);
   assert.match(r.text, /tel:5550100000/);
   assert.match(r.text, /Zirconia crown #3, shade A2/);
-  assert.match(r.text, /Mark received from the lab/);
-  assert.match(r.text, /<span class="tdc-badge-alert">Late<\/span>/);
-  assert.match(r.text, /class="tdc-steps"/);
+  // one checklist as in the Hostinger app: Open Dental's steps among the tracker's own
+  assert.match(r.text, /checked disabled> <span>Shipped \/ uploaded<\/span><\/label><small class="tdc-help">Open Dental/);
+  assert.match(r.text, /<li class="lab-nextup">.*\n.*Lab confirmed received/); // next: the first step not done after the last one done
+  assert.match(r.text, /<li class="lab-od"><form class="lab-tick" method="post" action="\/m\/lab\/case\/701\/step"><input type="hidden" name="step" value="received">/);
+  assert.match(r.text, /data-status="alert">Overdue<\/span>/);
+  assert.match(r.text, /Delivery appointment:/);
+  assert.match(r.text, /Mark delivered/);
   assert.doesNotMatch(r.text, /1970-01-01|Birthdate/); // nothing more about the patient than the name
   assert.doesNotMatch(r.text, /<script>|<script [^s]|onclick=/); // no inline scripts (CONTRACT §6)
 });
@@ -49,18 +54,21 @@ test('confirmed: written to Open Dental in office time, read back, then back to 
   assert.ok(after.some((c) => c.method === 'GET' && c.path === '/labcases/701'));
   const page = await call(mod.port, 'GET', '/case/701?done=received');
   assert.match(page.text, /Saved in Open Dental/);
-  assert.match(page.text, /Mark checked, ready to deliver/);
+  assert.match(page.text, /name="step" value="checked"/);
   assert.ok(mod.logs.some((l) => /"event":"step_saved"/.test(l)));
   assert.doesNotMatch(mod.logs.join('\n'), /Sampleton|Bea|Zirconia/);
 });
 
-test('steps keep their order: a step that is not next is refused and nothing is written', async () => {
-  const r = await call(mod.port, 'POST', '/case/704/step', { form: { step: 'received', confirm: 'yes' } });
-  assert.strictEqual(r.status, 409);
-  assert.match(r.text, /Not changed/);
+test('steps keep their order: a step already done is refused; a later one records the missing ones first', async () => {
   const again = await call(mod.port, 'POST', '/case/703/step', { form: { step: 'sent', confirm: 'yes' } });
   assert.strictEqual(again.status, 409);
+  assert.match(again.text, /Not changed/);
   assert.strictEqual(puts().length, 0);
+  const ask = await call(mod.port, 'POST', '/case/704/step', { form: { step: 'received' } });
+  assert.match(ask.text, /Open Dental will show it sent and received/);
+  const r = await call(mod.port, 'POST', '/case/704/step', { form: { step: 'received', confirm: 'yes' } });
+  assert.strictEqual(r.status, 303);
+  assert.deepStrictEqual(puts().map((p) => Object.keys(p.body)[0]), ['DateTimeSent', 'DateTimeRecd']);
 });
 
 test('when Open Dental does not apply the change, staff are told it was NOT saved', async () => {
@@ -68,7 +76,7 @@ test('when Open Dental does not apply the change, staff are told it was NOT save
   const r = await call(mod.port, 'POST', '/case/702/step', { form: { step: 'received', confirm: 'yes' } });
   assert.strictEqual(r.status, 502);
   assert.match(r.text, /Not saved in Open Dental/);
-  assert.match(r.text, /Mark received from the lab/);
+  assert.match(r.text, /name="step" value="received"/);
   assert.ok(mod.logs.some((l) => /"event":"step_failed".*"code":"not_applied"/.test(l)));
 });
 
@@ -84,7 +92,7 @@ test('checked: the case shows ready to deliver', async () => {
   const page = await call(mod.port, 'GET', '/case/703');
   assert.match(page.text, /Ready to deliver/);
   assert.doesNotMatch(page.text, /name="step"/);
-  assert.match(page.text, /Add the ready note to the seat appointment/);
+  assert.match(page.text, /Add the ready note to the delivery appointment/);
 });
 
 test('unknown step, big bodies, and a role that may not see cases', async () => {
@@ -172,7 +180,7 @@ test('the note failing does not undo the checked step, and says so', async () =>
   assert.strictEqual(r.headers.location, '/case/703?done=checked&note=failed');
   const page = await call(mod.port, 'GET', r.headers.location);
   assert.match(page.text, /the appointment note was not added/);
-  assert.match(page.text, /Add the ready note to the seat appointment/);
+  assert.match(page.text, /Add the ready note to the delivery appointment/);
   assert.ok(mod.logs.some((l) => /"event":"ready_note_failed"/.test(l)));
 });
 
@@ -184,7 +192,7 @@ test('no note offered without a scheduled seat appointment', async () => {
 
 test('already delivered: any open case can leave the board (no Open Dental change)', async () => {
   let page = await call(mod.port, 'GET', '/case/701');
-  assert.match(page.text, /Already delivered/);
+  assert.match(page.text, /Mark delivered/);
   const r = await call(mod.port, 'POST', '/case/701/delivered', { form: { on: '1' } });
   assert.strictEqual(r.headers.location, '/case/701?saved=delivered');
   assert.doesNotMatch((await call(mod.port, 'GET', '/')).text, /B\. Sampleton/);
@@ -227,7 +235,7 @@ test('cancel: asks first, writes CANCELLED at the top of the instructions in Ope
   assert.doesNotMatch((await call(mod.port, 'GET', '/')).text, /B\. Sampleton/);
   const page = await call(mod.port, 'GET', '/case/701?saved=cancel');
   assert.match(page.text, /Cancelled in Open Dental/);
-  assert.doesNotMatch(page.text, /name="step"|Cancel this case/);
+  assert.doesNotMatch(page.text, /name="step"|Cancel case/);
   // a second cancel changes nothing
   await call(mod.port, 'POST', '/case/701/cancel', { form: { confirm: 'yes' } });
   assert.strictEqual(gw.calls.filter((c) => c.method === 'PUT').length, 1);
@@ -260,13 +268,18 @@ test('made here: steps are the progress, Ready by, and "mark it ready" sets sent
   gw.api.cases[703].DateTimeRecd = '0001-01-01 00:00:00';
   gw.api.cases[703].DateTimeSent = '0001-01-01 00:00:00';
   let page = await call(mod.port, 'GET', '/case/703');
-  assert.match(page.text, /Made here<\/span> Ready by/);
+  assert.match(page.text, /data-status="info">Made here<\/span>/);
+  assert.match(page.text, /Ready by <span/);
   assert.doesNotMatch(page.text, /Mark sent to the lab/);
   assert.match(page.text, /Pick a case type under Case details/);
   await call(mod.port, 'POST', '/case/703/details', { form: { type: 'crown' } });
   page = await call(mod.port, 'GET', '/case/703');
-  assert.match(page.text, /Step 1 of 6 · Next: Scan \/ prep scan/);
-  for (const [i, l] of mod.store.getCase(703).steps.map((x, j) => [j, x.l])) await call(mod.port, 'POST', '/case/703/check', { form: { i: String(i), l, done: '1' } });
+  assert.match(page.text, /0 of 6 done · Next: Scan \/ prep scan/);
+  let last;
+  for (const [i, l] of mod.store.getCase(703).steps.map((x, j) => [j, x.l])) last = await call(mod.port, 'POST', '/case/703/check', { form: { i: String(i), l, done: '1' } });
+  // ticking the last step asks to tell Open Dental, as the Hostinger app did; nothing written yet
+  assert.match(last.text, /Every step is done\. Mark it ready in Open Dental\?/);
+  assert.strictEqual(puts().length, 0);
   page = await call(mod.port, 'GET', '/case/703');
   assert.match(page.text, /Every step is done/);
   let r = await call(mod.port, 'POST', '/case/703/step', { form: { step: 'ready' } });
@@ -295,4 +308,19 @@ test('Settings: which Open Dental labs are made here', async () => {
   assert.deepStrictEqual(mod.store.settings().inHouseLabs, ['Smile Lab']);
   page = await call(mod.port, 'GET', '/case/701');
   assert.match(page.text, /Made here/);
+});
+
+test('hold and an extra check for one case, as in the Hostinger app (no Open Dental change)', async () => {
+  let r = await call(mod.port, 'POST', '/case/701/hold', { form: { on: '1' } });
+  assert.strictEqual(r.headers.location, '/case/701?saved=hold');
+  assert.strictEqual(mod.store.getCase(701).hold, true);
+  let page = await call(mod.port, 'GET', '/case/701');
+  assert.match(page.text, /Take off hold/);
+  r = await call(mod.port, 'POST', '/case/701/addstep', { form: { l: 'Shade photo sent' } });
+  assert.strictEqual(r.headers.location, '/case/701?saved=addstep');
+  page = await call(mod.port, 'GET', '/case/701');
+  assert.match(page.text, /Shade photo sent/);
+  await call(mod.port, 'POST', '/case/701/hold', { form: { on: '0' } });
+  assert.strictEqual(mod.store.getCase(701).hold, undefined);
+  assert.strictEqual(gw.calls.filter((c) => c.method === 'PUT' || c.method === 'POST').length, 0);
 });
