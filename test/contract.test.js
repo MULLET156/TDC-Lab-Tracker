@@ -65,7 +65,7 @@ test('the board lists open cases in groups, with the shared look and no inline s
   assert.match(r.text, /href="\/shared\/tdc\.css"/);
   assert.match(r.text, /data-module="lab"/);
   assert.doesNotMatch(r.text, /<script>|<script(?![^>]*\bsrc=)[^>]*>|\son[a-z]+=/i);
-  for (const g of ['Late', 'Ready to deliver', 'At the lab', 'Not sent yet']) assert.match(r.text, new RegExp(`<span>${g}</span>`));
+  for (const g of ['911 · not finished, patient in within 2 days', 'Ready to deliver', 'Next 7 days', 'No due date']) assert.match(r.text, new RegExp(`<span>${g}</span>`));
   assert.match(r.text, /href="\/m\/lab\/case\/701"/);
 });
 
