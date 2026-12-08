@@ -9,6 +9,7 @@
 //   node server.js --check   checks the settings and exits (used by the updater)
 
 const fs = require('node:fs');
+const { watchGateway } = require('./lib/gatewaywatch');
 const path = require('node:path');
 const { loadEnv } = require('./lib/env');
 const { createApp, VERSION } = require('./lib/app');
@@ -80,15 +81,15 @@ if (parent) {
   }, 5000).unref();
 }
 
-// CONTRACT §1: ask the gateway at startup and every 5 minutes whether it's connected to the
-// demo or a real Open Dental. Real while TDC_DEMO_ONLY=on (or none, or unreachable): patient pages stop and show
+// CONTRACT §1: ask the gateway whether it's connected to the demo or a real Open Dental:
+// every 5 seconds for 2 minutes after start or a failure, then every 5 minutes (#55).
+// Real while TDC_DEMO_ONLY=on (or none, or unreachable): patient pages stop and show
 // "Paused"; /health keeps answering so the host doesn't restart-loop.
-data.checkNow().then((g) => {
-  if (data.isOff()) return;
-  if (g.ok) log({ time: new Date().toISOString(), event: 'opendental_ok', opendental: g.gateway.opendental, gateway_version: g.gateway.version });
-  else console.error(`Gateway check failed: ${g.reason} Patient pages are paused until it passes (checked again every 5 minutes).`);
+watchGateway({
+  check: async () => { const g = await data.checkNow(); return data.isOff() ? { off: true } : g; },
+  onOk: (g) => log({ time: new Date().toISOString(), event: 'opendental_ok', opendental: g.gateway.opendental, gateway_version: g.gateway.version }),
+  onFail: (g) => console.error(`Gateway check failed for 2 minutes: ${g.reason} Patient pages are paused until it passes (checked again every 5 minutes).`),
 });
-setInterval(() => data.checkNow(), 5 * 60 * 1000).unref();
 
 app.listen(port, host, () => {
   console.log(`Lab Tracker ${VERSION} (${mode}) listening on http://${host}:${port}/`);
