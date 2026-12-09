@@ -10,7 +10,10 @@ Lab cases for the office, inside the Dental Dashboard with one login: every lab 
 - Node.js 20+ built-ins only. Open Dental only through the gateway, with this module's own key (`lab` preset), using the shared `vendor/opendental-core`.
 - Follows [CONTRACT.md](https://github.com/MULLET156/TDC-Office-Plan/blob/main/CONTRACT.md) and [DESIGN.md](https://github.com/MULLET156/TDC-Office-Plan/blob/main/DESIGN.md).
 
-## What it does (0.23.0)
+## What it does (0.24.0)
+
+0.24.0: **case types switch on and off** in Settings → Case types (one at a time, or a whole group). An off type isn't offered for new cases or in Case details; cases that already have it keep it.
+
 
 It works like the Hostinger app (0.23.0): the same board groups, one checklist per case that saves when you tick it, and the case page in the same order.
 
