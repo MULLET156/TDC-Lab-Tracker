@@ -63,3 +63,8 @@
 .lab-bigprog .tdc-meter { flex: 1 1 auto; }
 .lab-historybox > summary { cursor: pointer; list-style-position: inside; }
 .lab-historybox > summary h3 { display: inline; }
+/* Case types: an on/off switch beside each (Settings), as the Dashboard's modules. */
+.lab-typegroup { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; }
+.lab-typerow { display: flex; align-items: flex-start; gap: 12px; }
+.lab-typerow > .lab-type { flex: 1 1 auto; min-width: 0; }
+.lab-typerow.lab-off summary strong { text-decoration: line-through; }

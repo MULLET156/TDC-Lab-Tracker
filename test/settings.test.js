@@ -26,6 +26,31 @@ test('edit a case type: name, group, steps, details; new cases use it', async ()
   assert.deepStrictEqual(mod.store.getCase(703).steps.map((x) => x.l), ['Scan', 'Mill', 'Glaze']);
 });
 
+test('case types switch on and off: an off type is not offered for new cases; cases that have it keep it', async () => {
+  await call(mod.port, 'POST', '/case/703/details', { form: { type: 'crown' } });
+  let r = await save({ what: 'typeon', id: 'crown', on: '0' });
+  assert.strictEqual(r.status, 303);
+  assert.strictEqual(mod.store.settings().types.find((x) => x.id === 'crown').off, true);
+  let page = await call(mod.port, 'GET', '/settings?saved=1', { roles: 'admin' });
+  assert.match(page.text, /Turned off Crown \(CEREC\)\./);
+  assert.match(page.text, /aria-label="Turn on Crown \(CEREC\)"/);
+  const form = await call(mod.port, 'GET', '/new?pat=9001');
+  assert.doesNotMatch(form.text, /value="crown"/);
+  page = await call(mod.port, 'GET', '/case/703'); // still its type, still picked
+  assert.match(page.text, /<option value="crown" selected>/);
+  page = await call(mod.port, 'GET', '/case/701');
+  assert.doesNotMatch(page.text, /<option value="crown"/);
+  // editing an off type keeps it off; a whole group goes on or off at once
+  await save({ what: 'type', id: 'crown', name: 'Crown (CEREC)', group: 'Crown & bridge', steps: 'Scan' });
+  assert.strictEqual(mod.store.settings().types.find((x) => x.id === 'crown').off, true);
+  await save({ what: 'typeon', group: 'Crown & bridge', on: '1' });
+  assert.ok(mod.store.settings().types.filter((x) => x.group === 'Crown & bridge').every((x) => !x.off));
+  // at least one stays on
+  for (const g of new Set(mod.store.settings().types.map((x) => x.group))) await save({ what: 'typeon', group: g, on: '0' });
+  assert.ok(mod.store.settings().types.some((x) => !x.off));
+  assert.strictEqual((await save({ what: 'typeon', id: 'nope', on: '0' })).status, 400);
+});
+
 test('add and remove a case type (remove asks first)', async () => {
   await save({ what: 'addtype', name: 'Sleep appliance', group: 'Printed appliances', steps: 'Scan\nPrint' });
   const t = mod.store.settings().types.find((x) => x.name === 'Sleep appliance');
